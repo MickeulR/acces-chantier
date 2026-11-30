@@ -1,0 +1,324 @@
+/* Données : SNCF Réseau Open Data + OpenStreetMap (Overpass) + calculs géographiques.
+   Tout tourne dans le téléphone, aucun serveur à nous. */
+'use strict';
+const Data = (() => {
+  const SNCF = 'https://ressources.data.sncf.com/api/explore/v2.1/catalog/datasets/';
+  const LINE_DATASETS = ['formes-des-lignes-du-rfn', 'lignes-par-type', 'lignes-par-statut'];
+  const PN_DATASET = 'liste-des-passages-a-niveau';
+  const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+
+  /* ---------- PK ---------- */
+  // "75+200" -> 75.2 ; "075,2" -> 75.2 ; 75.2 -> 75.2
+  function parsePK(v) {
+    if (v === null || v === undefined || v === '') return NaN;
+    if (typeof v === 'number') return v;
+    let s = String(v).trim().replace(/\s/g, '');
+    const m = s.match(/^(-?)(\d+)\+(\d+)$/);
+    if (m) return (m[1] ? -1 : 1) * (parseInt(m[2], 10) + parseInt(m[3].padEnd(3, '0').slice(0, 3), 10) / 1000);
+    return parseFloat(s.replace(',', '.'));
+  }
+  function fmtPK(pk) {
+    if (!isFinite(pk)) return '—';
+    const neg = pk < 0; pk = Math.abs(pk);
+    let km = Math.floor(pk), m = Math.round((pk - km) * 1000);
+    if (m === 1000) { km++; m = 0; }
+    return (neg ? '-' : '') + km + '+' + String(m).padStart(3, '0');
+  }
+
+  /* ---------- Géométrie ---------- */
+  const R = 6371000, rad = Math.PI / 180;
+  function dist(a, b) { // a,b = [lat,lon]
+    const dLat = (b[0] - a[0]) * rad, dLon = (b[1] - a[1]) * rad;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+  // projection d'un point p sur le segment ab (approx. plane locale) -> {t, d}
+  function projSeg(p, a, b) {
+    const k = Math.cos(p[0] * rad);
+    const ax = a[1] * k, ay = a[0], bx = b[1] * k, by = b[0], px = p[1] * k, py = p[0];
+    const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+    let t = L2 ? ((px - ax) * dx + (py - ay) * dy) / L2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    const q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    return { t, d: dist(p, q) };
+  }
+  // ligne = [[lat,lon,pk],...] -> point le plus proche {d, pk}
+  function nearestOnLine(p, line) {
+    let best = { d: Infinity, pk: NaN, m: NaN };
+    for (let i = 0; i < line.length - 1; i++) {
+      const r = projSeg(p, line[i], line[i + 1]);
+      if (r.d < best.d) best = { d: r.d, pk: line[i][2] + (line[i + 1][2] - line[i][2]) * r.t, i, t: r.t };
+    }
+    if (line.length === 1) best = { d: dist(p, line[0]), pk: line[0][2] };
+    return best;
+  }
+  function nearestOnLines(p, lines) {
+    let best = { d: Infinity, pk: NaN };
+    for (const l of lines) { const r = nearestOnLine(p, l); if (r.d < best.d) best = r; }
+    return best;
+  }
+
+  /* ---------- Réseau ---------- */
+  async function getJSON(url, opts = {}, timeoutMs = 60000) {
+    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), timeoutMs);
+    try {
+      const r = await fetch(url, { ...opts, signal: ctl.signal });
+      if (!r.ok) { const e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
+      return await r.json();
+    } finally { clearTimeout(tm); }
+  }
+
+  // Récupère tous les enregistrements SNCF d'une ligne (essaie champ texte puis numérique)
+  async function sncfRecords(ds, ligne) {
+    const wheres = [`code_ligne="${ligne}"`, `code_ligne=${ligne}`, `code_ligne=${parseInt(ligne, 10)}`];
+    let lastErr;
+    for (const w of wheres) {
+      try {
+        let all = [], offset = 0;
+        while (offset < 2000) {
+          const j = await getJSON(`${SNCF}${ds}/records?where=${encodeURIComponent(w)}&limit=100&offset=${offset}`);
+          all = all.concat(j.results || []);
+          if (!j.results || j.results.length < 100) break;
+          offset += 100;
+        }
+        if (all.length) return all;
+      } catch (e) { lastErr = e; }
+    }
+    if (lastErr && lastErr.status !== 400) throw lastErr;
+    return [];
+  }
+
+  // Lecture souple des champs (les noms exacts varient selon les jeux de données)
+  function findKey(r, re) { return Object.keys(r).find(k => re.test(k)); }
+  function readGeom(r) {
+    for (const k of Object.keys(r)) {
+      let g = r[k];
+      if (g && typeof g === 'object' && g.type === 'Feature') g = g.geometry;
+      if (g && typeof g === 'object' && (g.type === 'LineString' || g.type === 'MultiLineString')) {
+        const parts = g.type === 'LineString' ? [g.coordinates] : g.coordinates;
+        return parts.map(p => p.map(c => [c[1], c[0]]));
+      }
+    }
+    return null;
+  }
+  function readPoint(r) {
+    for (const k of Object.keys(r)) {
+      const g = r[k];
+      if (g && typeof g === 'object' && isFinite(g.lat) && isFinite(g.lon)) return [+g.lat, +g.lon];
+      if (g && typeof g === 'object' && g.type === 'Feature' && g.geometry?.type === 'Point') return [g.geometry.coordinates[1], g.geometry.coordinates[0]];
+      if (g && typeof g === 'object' && g.type === 'Point') return [g.coordinates[1], g.coordinates[0]];
+    }
+    const la = findKey(r, /^(y_wgs84|lat|latitude)$/i), lo = findKey(r, /^(x_wgs84|lon|lng|longitude)$/i);
+    if (la && lo && isFinite(r[la]) && isFinite(r[lo])) return [+r[la], +r[lo]];
+    return null;
+  }
+
+  async function getLine(ligne) {
+    let recs = [], used = null, errs = [];
+    for (const ds of LINE_DATASETS) {
+      try { recs = await sncfRecords(ds, ligne); } catch (e) { errs.push(ds + ' : ' + e.message); continue; }
+      if (recs.length) { used = ds; break; }
+    }
+    if (!recs.length) {
+      if (errs.length === LINE_DATASETS.length) throw new Error('Impossible de joindre SNCF Open Data (' + errs.join(' ; ') + ').');
+      throw new Error('Ligne ' + ligne + ' introuvable dans SNCF Open Data. Vérifie le code ligne (6 chiffres).');
+    }
+    const troncons = [];
+    for (const r of recs) {
+      const parts = readGeom(r); if (!parts) continue;
+      const kd = findKey(r, /^pk_?d(eb(ut)?)?$/i), kf = findKey(r, /^pk_?f(in)?$/i);
+      const pkd = parsePK(r[kd]), pkf = parsePK(r[kf]);
+      if (!isFinite(pkd) || !isFinite(pkf)) continue;
+      troncons.push({ coords: [].concat(...parts), pkd, pkf, nom: r.lib_ligne || r.libelle || '' });
+    }
+    if (!troncons.length) throw new Error('Tracé de la ligne trouvé (' + used + ') mais sans PK exploitables.');
+    return { troncons, nom: troncons[0].nom, source: used };
+  }
+
+  async function getPN(ligne) {
+    try {
+      const recs = await sncfRecords(PN_DATASET, ligne);
+      return recs.map(r => {
+        const p = readPoint(r); const kp = findKey(r, /^pk$/i) || findKey(r, /^pk/i);
+        const lib = r.libelle || r.lib_pn || r.mnemo || r.nom || '';
+        const num = r.num_pn || r.numero || r.code_pn || r.id_pn || '';
+        return p ? { lat: p[0], lon: p[1], pk: parsePK(r[kp]), nom: lib, num: String(num || ''), type: r.type || r.type_pn || r.categorie || '' } : null;
+      }).filter(Boolean);
+    } catch (e) { return []; }
+  }
+
+  /* Calcule le tracé entre PK a et b, recalé sur les PN (PK officiels) */
+  function corridor(line, pns, a, b) {
+    if (a > b) [a, b] = [b, a];
+    const out = [];
+    for (const tr of line.troncons) {
+      const c = tr.coords; if (c.length < 2) continue;
+      const m = [0]; for (let i = 1; i < c.length; i++) m.push(m[i - 1] + dist(c[i - 1], c[i]));
+      const L = m[m.length - 1]; if (!L) continue;
+      const lo = Math.min(tr.pkd, tr.pkf), hi = Math.max(tr.pkd, tr.pkf);
+      if (hi < a || lo > b) continue;
+      // repères PN situés sur ce tronçon
+      const anchors = [];
+      for (const pn of pns) {
+        if (!isFinite(pn.pk) || pn.pk < lo - 0.05 || pn.pk > hi + 0.05) continue;
+        let best = { d: Infinity };
+        for (let i = 0; i < c.length - 1; i++) { const r = projSeg([pn.lat, pn.lon], c[i], c[i + 1]); if (r.d < best.d) best = { d: r.d, m: m[i] + (m[i + 1] - m[i]) * r.t }; }
+        if (best.d < 80) anchors.push([best.m, pn.pk]);
+      }
+      // sens du PK le long du tracé
+      let sens = tr.pkf >= tr.pkd ? 1 : -1, start = tr.pkd, end = tr.pkf;
+      if (anchors.length >= 2) {
+        const n = anchors.length, mm = anchors.reduce((s, x) => s + x[0], 0) / n, pp = anchors.reduce((s, x) => s + x[1], 0) / n;
+        const cov = anchors.reduce((s, x) => s + (x[0] - mm) * (x[1] - pp), 0);
+        if ((cov < 0) !== (tr.pkf < tr.pkd)) { start = tr.pkf; end = tr.pkd; }
+      } else if (anchors.length === 1) {
+        const [am, ap] = anchors[0];
+        const e1 = Math.abs(tr.pkd + (tr.pkf - tr.pkd) * am / L - ap), e2 = Math.abs(tr.pkf + (tr.pkd - tr.pkf) * am / L - ap);
+        if (e2 < e1) { start = tr.pkf; end = tr.pkd; }
+      }
+      let pts = [[0, start], ...anchors, [L, end]].sort((x, y) => x[0] - y[0]);
+      const inc = end >= start;
+      pts = pts.filter((p, i, arr) => i === 0 || (inc ? p[1] >= arr[i - 1][1] : p[1] <= arr[i - 1][1]));
+      const pkAt = mv => { for (let i = 0; i < pts.length - 1; i++) if (mv <= pts[i + 1][0]) { const s = pts[i + 1][0] - pts[i][0]; return s ? pts[i][1] + (pts[i + 1][1] - pts[i][1]) * (mv - pts[i][0]) / s : pts[i][1]; } return pts[pts.length - 1][1]; };
+      const v = c.map((p, i) => [p[0], p[1], pkAt(m[i])]);
+      // découpe [a,b]
+      let cur = [];
+      const inR = pk => pk >= a && pk <= b;
+      for (let i = 0; i < v.length; i++) {
+        const p = v[i];
+        if (i > 0) {
+          const q = v[i - 1];
+          for (const cut of [a, b]) {
+            if ((q[2] - cut) * (p[2] - cut) < 0) {
+              const t = (cut - q[2]) / (p[2] - q[2]);
+              const x = [q[0] + (p[0] - q[0]) * t, q[1] + (p[1] - q[1]) * t, cut];
+              if (cur.length) { cur.push(x); out.push(cur); cur = []; } else cur.push(x);
+            }
+          }
+        }
+        if (inR(p[2])) cur.push(p); else if (cur.length) { out.push(cur); cur = []; }
+      }
+      if (cur.length) out.push(cur);
+    }
+    return out.filter(l => l.length >= 2);
+  }
+
+  // Ré-échantillonne pour une requête Overpass raisonnable
+  function sample(lines, maxPts = 250) {
+    const total = lines.reduce((s, l) => s + l.length, 0);
+    const step = Math.max(1, Math.ceil(total / maxPts));
+    return lines.map(l => l.filter((p, i) => i % step === 0 || i === l.length - 1));
+  }
+
+  async function overpass(q) {
+    let lastErr;
+    for (const url of OVERPASS) {
+      try { return await getJSON(url, { method: 'POST', body: new URLSearchParams({ data: q }) }, 120000); }
+      catch (e) { lastErr = e; }
+    }
+    throw new Error('OpenStreetMap (Overpass) ne répond pas : ' + (lastErr ? lastErr.message : '') + '. Réessaie dans quelques minutes.');
+  }
+
+  const TYPE_LABEL = t => {
+    if (t.railway === 'level_crossing') return 'Passage à niveau';
+    if (t.railway === 'crossing') return 'Traversée piétonne';
+    if (t.railway === 'hirail_access') return 'Accès rail-route';
+    if (t.railway && /access/.test(t.railway)) return 'Accès voie';
+    if (t.barrier) return t.access === 'private' || t.access === 'no' ? 'Portail (privé)' : 'Portail';
+    return 'Accès';
+  };
+
+  function osmQuery(around, rayon) {
+    return `[out:json][timeout:90];
+way["railway"~"^(rail|light_rail|narrow_gauge)$"](around:${rayon},${around})->.r;
+(
+  node["railway"~"^(level_crossing|crossing|hirail_access)$"](around:${rayon},${around});
+  node["railway"~"access"](around:${rayon},${around});
+  node["barrier"~"^(gate|lift_gate|swing_gate|sliding_gate)$"](around.r:40);
+);
+out body;`;
+  }
+  function osmQueryBbox(s, w, n, e) {
+    return `[out:json][timeout:90];
+way["railway"~"^(rail|light_rail|narrow_gauge)$"](${s},${w},${n},${e})->.r;
+(
+  node["railway"~"^(level_crossing|crossing|hirail_access)$"](${s},${w},${n},${e});
+  node["railway"~"access"](${s},${w},${n},${e});
+  node["barrier"~"^(gate|lift_gate|swing_gate|sliding_gate)$"](around.r:40);
+);
+out body;
+way.r;out geom;`;
+  }
+
+  function osmToAcces(el) {
+    const t = el.tags || {};
+    const type = TYPE_LABEL(t);
+    const nom = t.name || (t.ref ? type + ' ' + t.ref : '') || type;
+    const det = [];
+    if (t['crossing:barrier']) det.push('barrières : ' + t['crossing:barrier']);
+    if (t.access) det.push('accès : ' + t.access);
+    if (t.operator) det.push(t.operator);
+    return { key: 'osm:' + el.id, lat: el.lat, lon: el.lon, type, nom, detail: det.join(' · '), sources: ['OSM'], statut: 'probable' };
+  }
+
+  /* Recherche par ligne + PK */
+  async function searchByPK({ ligne, pkd, pkf, rayon }, onStep = () => {}) {
+    onStep('Lecture du tracé de la ligne (SNCF Open Data)…');
+    const [line, pns] = await Promise.all([getLine(ligne), getPN(ligne)]);
+    const a = Math.min(pkd, pkf), b = Math.max(pkd, pkf);
+    const lines = corridor(line, pns, a, b);
+    if (!lines.length) {
+      const lo = Math.min(...line.troncons.map(t => Math.min(t.pkd, t.pkf))), hi = Math.max(...line.troncons.map(t => Math.max(t.pkd, t.pkf)));
+      throw new Error(`Les PK ${fmtPK(a)} à ${fmtPK(b)} ne sont pas sur la ligne ${ligne} (PK connus : ${fmtPK(lo)} à ${fmtPK(hi)}).`);
+    }
+    onStep('Recherche des accès dans OpenStreetMap…');
+    let osm = [];
+    // une requête par morceau de tracé si plusieurs morceaux (Overpass veut une seule polyligne)
+    const parts = sample(lines);
+    for (const part of parts) {
+      const ar = part.map(p => p[0].toFixed(6) + ',' + p[1].toFixed(6)).join(',');
+      const j = await overpass(osmQuery(ar, rayon));
+      osm = osm.concat(j.elements.filter(e => e.type === 'node'));
+    }
+    const found = [];
+    const seen = new Set();
+    for (const el of osm) { if (seen.has(el.id)) continue; seen.add(el.id); found.push(osmToAcces(el)); }
+    // PN SNCF : vérification / complément
+    for (const pn of pns) {
+      if (!isFinite(pn.pk) || pn.pk < a - 0.02 || pn.pk > b + 0.02) continue;
+      const near = found.find(f => f.type === 'Passage à niveau' && dist([f.lat, f.lon], [pn.lat, pn.lon]) < 60);
+      const label = pn.num ? 'PN ' + pn.num : (pn.nom || 'Passage à niveau');
+      if (near) {
+        near.sources.push('SNCF'); near.pkOfficiel = pn.pk;
+        if (near.nom === 'Passage à niveau' || /^Passage à niveau/.test(near.nom)) near.nom = label;
+        if (pn.type) near.detail = [near.detail, pn.type].filter(Boolean).join(' · ');
+      } else {
+        found.push({ key: 'sncfpn:' + (pn.num || pn.pk), lat: pn.lat, lon: pn.lon, type: 'Passage à niveau', nom: label, detail: pn.type || '', sources: ['SNCF'], statut: 'probable', pkOfficiel: pn.pk });
+      }
+    }
+    for (const f of found) { const r = nearestOnLines([f.lat, f.lon], lines); f.pk = isFinite(f.pkOfficiel) ? f.pkOfficiel : r.pk; f.dVoie = Math.round(r.d); }
+    return { acces: found.filter(f => f.dVoie <= rayon + 50), lines: lines.map(l => l.map(p => [p[0], p[1], p[2]])), nomLigne: line.nom, pnCount: pns.length };
+  }
+
+  /* Recherche de secours : zone dessinée sur la carte (2 points) */
+  async function searchByBox(p1, p2, marge = 300) {
+    const dLat = marge / 111000, dLon = marge / (111000 * Math.cos(p1[0] * rad));
+    const s = Math.min(p1[0], p2[0]) - dLat, n = Math.max(p1[0], p2[0]) + dLat, w = Math.min(p1[1], p2[1]) - dLon, e = Math.max(p1[1], p2[1]) + dLon;
+    const j = await overpass(osmQueryBbox(s.toFixed(6), w.toFixed(6), n.toFixed(6), e.toFixed(6)));
+    const ways = j.elements.filter(x => x.type === 'way' && x.geometry).map(x => x.geometry.map(g => [g.lat, g.lon, NaN]));
+    const acces = j.elements.filter(x => x.type === 'node').map(osmToAcces);
+    for (const f of acces) { f.pk = NaN; f.dDep = Math.round(dist(p1, [f.lat, f.lon])); }
+    acces.sort((x, y) => x.dDep - y.dDep);
+    return { acces, lines: ways };
+  }
+
+  /* Liens */
+  const links = (lat, lon) => ({
+    view: `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`,
+    go: `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=driving`,
+    waze: `https://waze.com/ul?ll=${lat},${lon}&navigate=yes`,
+    imajnet: `https://gecko.imajnet.net/#loc=${lat},${lon};map=OSM;zoom=18;`
+  });
+
+  return { parsePK, fmtPK, dist, nearestOnLines, searchByPK, searchByBox, links, corridor, _readGeom: readGeom, _readPoint: readPoint };
+})();

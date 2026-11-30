@@ -1,0 +1,18 @@
+name: Sonde données (diagnostic)
+on: workflow_dispatch
+jobs:
+  sonde:
+    runs-on: ubuntu-latest
+    steps:
+      - name: OSM autour de l'accès Carto Tchoo
+        run: |
+          curl -s -m 120 https://overpass-api.de/api/interpreter --data-urlencode 'data=[out:json];(node(around:40,48.48795,1.53725);way(around:25,48.48795,1.53725););out tags;' | jq -c '.elements[] | {type,id,tags}'
+      - name: OSM valeurs railway=* et tags acces en France (echantillon zone Chartres)
+        run: |
+          curl -s -m 180 https://overpass-api.de/api/interpreter --data-urlencode 'data=[out:json][timeout:170];node["railway"](48.3,1.3,48.7,1.8);out tags;' | jq -r '.elements[].tags.railway' | sort | uniq -c | sort -rn
+      - name: SNCF champs des jeux de donnees
+        run: |
+          for ds in formes-des-lignes-du-rfn lignes-par-type liste-des-passages-a-niveau; do
+            echo "== $ds"; curl -s -m 60 "https://ressources.data.sncf.com/api/explore/v2.1/catalog/datasets/$ds/records?limit=1" | jq -c '.total_count, (.results[0] | with_entries(if (.value|type)=="object" then .value=(.value|tostring|.[0:120]) else . end))'
+            curl -s -m 60 "https://ressources.data.sncf.com/api/explore/v2.1/catalog/datasets/$ds/records?where=code_ligne%3D%22420000%22&limit=1" | jq -c '.total_count // .'
+          done

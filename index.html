@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Accès chantier</title>
+<meta name="theme-color" content="#14213d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <button id="btnBack" class="icon-btn" hidden aria-label="Retour">‹</button>
+  <h1 id="title">Accès chantier</h1>
+  <span id="net" class="net" title="Connexion"></span>
+</header>
+
+<main id="app">
+  <!-- ACCUEIL -->
+  <section id="vHome" class="view">
+    <button id="btnNew" class="btn primary big">+ Nouveau chantier</button>
+    <h2>Mes chantiers</h2>
+    <div id="chantierList" class="list"></div>
+    <details class="box">
+      <summary>Sauvegarde et restauration</summary>
+      <p class="hint">Tes chantiers sont enregistrés sur ce téléphone uniquement. Fais une sauvegarde de temps en temps (fichier à garder dans ton Drive ou tes mails).</p>
+      <button id="btnBackup" class="btn">Sauvegarder tout (fichier)</button>
+      <label class="btn">Restaurer une sauvegarde<input id="fileRestore" type="file" accept=".json,application/json" hidden></label>
+    </details>
+    <details class="box">
+      <summary>Mes accès confirmés (référentiel)</summary>
+      <p class="hint">Les accès que tu confirmes sont gardés ici et reproposés automatiquement dans tes prochains chantiers sur la même zone.</p>
+      <div id="refInfo"></div>
+    </details>
+    <p class="foot">Outil d'aide à la préparation. Un accès détecté automatiquement n'est jamais un accès autorisé : à vérifier. Données © contributeurs OpenStreetMap (ODbL), SNCF Réseau Open Data.</p>
+  </section>
+
+  <!-- NOUVEAU CHANTIER -->
+  <section id="vNew" class="view" hidden>
+    <form id="formNew" class="form">
+      <label>Nom du chantier<input name="nom" required placeholder="ex : Remplacement pendules Chartres"></label>
+      <label>Code ligne (6 chiffres)<input name="ligne" required inputmode="numeric" pattern="[0-9]{6}" placeholder="ex : 420000"></label>
+      <div class="row2">
+        <label>PK début<input name="pkd" required inputmode="decimal" placeholder="ex : 75+200"></label>
+        <label>PK fin<input name="pkf" required inputmode="decimal" placeholder="ex : 82+500"></label>
+      </div>
+      <label>Distance de recherche autour de la voie
+        <select name="rayon"><option value="150">150 m</option><option value="300" selected>300 m</option><option value="600">600 m</option></select>
+      </label>
+      <button class="btn primary big" type="submit">Créer et rechercher les accès</button>
+      <p id="newMsg" class="msg"></p>
+    </form>
+  </section>
+
+  <!-- CHANTIER -->
+  <section id="vChantier" class="view" hidden>
+    <div id="chInfo" class="chinfo"></div>
+    <div id="map" class="map"></div>
+    <div class="tools">
+      <button id="btnSearch" class="btn">↻ Relancer la recherche</button>
+      <button id="btnAddHere" class="btn">+ Accès à ma position</button>
+      <button id="btnAddMap" class="btn">+ Accès sur la carte</button>
+      <button id="btnCsv" class="btn">Export Excel (CSV)</button>
+    </div>
+    <p id="chMsg" class="msg"></p>
+    <div class="filters" id="filters"></div>
+    <div id="accesList" class="list"></div>
+    <button id="btnDelCh" class="btn danger small">Supprimer le chantier</button>
+  </section>
+</main>
+
+<!-- Fenêtre d'un accès -->
+<dialog id="dlg">
+  <form method="dialog" id="dlgForm">
+    <h3 id="dTitle"></h3>
+    <p id="dMeta" class="hint"></p>
+    <div class="grid2">
+      <a id="lView" class="btn" target="_blank" rel="noopener">👁 Voir (Maps)</a>
+      <a id="lImaj" class="btn" target="_blank" rel="noopener">📷 Imajnet</a>
+      <a id="lGo" class="btn primary" target="_blank" rel="noopener">🚗 Y aller (Maps)</a>
+      <a id="lWaze" class="btn primary" target="_blank" rel="noopener">🚗 Y aller (Waze)</a>
+    </div>
+    <label>Nom<input id="dNom"></label>
+    <label>Commentaire (clé, portail, stationnement…)<textarea id="dCom" rows="3"></textarea></label>
+    <div class="seg" id="dStatut">
+      <button type="button" data-s="confirme">Confirmé</button>
+      <button type="button" data-s="probable">Probable</button>
+      <button type="button" data-s="averifier">À vérifier</button>
+    </div>
+    <div class="grid2">
+      <button value="save" class="btn primary">Enregistrer</button>
+      <button value="cancel" class="btn">Fermer</button>
+    </div>
+    <button type="button" id="dDel" class="btn danger small">Retirer cet accès du chantier</button>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" hidden></div>
+<script src="vendor/leaflet.js"></script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
