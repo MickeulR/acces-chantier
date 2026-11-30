@@ -72,7 +72,6 @@
     await DB.put('chantiers', c);
     e.target.reset();
     await openChantier(c.id, true);
-    runSearch();
   };
 
   /* ---------- Chantier ---------- */
@@ -82,7 +81,9 @@
     history[replace ? 'replaceState' : 'pushState'](null, '', '#chantier');
     show('vChantier', c.nom);
     $('chMsg').textContent = ''; filter = 'tous';
+    searchId++; searching = false; $('btnSearch').textContent = '↻ Relancer la recherche';
     initMap(); render();
+    if (!c.majRecherche) runSearch(); // recherche jamais terminée (appli fermée pendant la recherche…)
   }
 
   function initMap() {
@@ -145,14 +146,20 @@
   async function save() { current.maj = Date.now(); await DB.put('chantiers', current); }
 
   /* ---------- Recherche ---------- */
-  async function runSearch() {
+  let searchId = 0, searching = false, lastProgress = 0;
+  async function runSearch(auto) {
     const c = current; const msg = $('chMsg');
     if (!navigator.onLine) { msg.className = 'msg err'; msg.textContent = 'Pas de réseau : la recherche a besoin d\'internet. Tes données enregistrées restent consultables.'; return; }
-    $('btnSearch').setAttribute('aria-disabled', 'true'); msg.className = 'msg';
+    const my = ++searchId; searching = true; lastProgress = Date.now();
+    const wanted = () => my === searchId && current === c;
+    $('btnSearch').textContent = '↻ Relancer (recherche en cours…)'; msg.className = 'msg';
+    if (auto) msg.textContent = 'Reprise de la recherche…';
     try {
       let res;
-      if (c.mode === 'carte') { msg.textContent = 'Recherche des accès dans OpenStreetMap…'; res = await Data.searchByBox(c.p1, c.p2, c.rayon); }
-      else res = await Data.searchByPK(c, t => msg.textContent = t);
+      const step = t => { if (wanted()) { msg.textContent = t; lastProgress = Date.now(); } };
+      if (c.mode === 'carte') { step('Recherche des accès dans OpenStreetMap…'); res = await Data.searchByBox(c.p1, c.p2, c.rayon); }
+      else res = await Data.searchByPK(c, step, wanted);
+      if (!wanted()) return; // une recherche plus récente a pris le relais
       // fusion : on garde le travail de l'utilisateur
       const ref = await DB.all('referentiel');
       const merged = c.acces.filter(a => a.statut !== 'probable' || a.modifie || a.sources.includes('Manuel'));
@@ -171,15 +178,20 @@
       await save(); render();
       msg.textContent = `${res.acces.length} accès trouvés (${added} nouveaux). Ce sont des accès probables, à vérifier.` + (res.pnCount === 0 && c.mode !== 'carte' ? '\n(Aucun passage à niveau SNCF trouvé pour cette ligne : PK estimés d\'après le tracé.)' : '');
     } catch (e) {
+      if (e.cancelled || !wanted()) return;
       msg.className = 'msg err';
       msg.textContent = 'Recherche impossible : ' + e.message + (c.mode !== 'carte' ? '\nTu peux aussi créer le chantier en définissant la zone sur la carte (bouton « Zone sur la carte »).' : '');
       if (c.mode !== 'carte' && !$('btnZone')) {
         const b = document.createElement('button'); b.id = 'btnZone'; b.className = 'btn'; b.textContent = 'Zone sur la carte';
         b.onclick = startZonePick; $('chMsg').after(b);
       }
-    } finally { $('btnSearch').removeAttribute('aria-disabled'); }
+    } finally { if (my === searchId) { searching = false; $('btnSearch').textContent = '↻ Relancer la recherche'; } }
   }
-  $('btnSearch').onclick = runSearch;
+  $('btnSearch').onclick = () => runSearch();
+  // Retour dans l'appli : si la recherche était figée (Android met l'appli en pause), on la reprend
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && searching && current && Date.now() - lastProgress > 15000) runSearch(true);
+  });
 
   function startZonePick() {
     const pts = [];

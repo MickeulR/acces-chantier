@@ -211,7 +211,12 @@ const Data = (() => {
     return lines.map(l => l.filter((p, i) => i % step === 0 || i === l.length - 1));
   }
 
+  const cache = new Map(); // morceaux déjà reçus : une reprise ne refait pas tout
   async function overpass(q) {
+    if (cache.has(q)) return cache.get(q);
+    const j = await overpassNet(q); cache.set(q, j); if (cache.size > 60) cache.delete(cache.keys().next().value); return j;
+  }
+  async function overpassNet(q) {
     let lastErr;
     for (const pass of [0, 1, 2, 3]) {
       for (const url of OVERPASS) {
@@ -331,7 +336,7 @@ way["highway"~"${HW}"](around.r:15)->.h;
   }
 
   /* Recherche par ligne + PK */
-  async function searchByPK({ ligne, pkd, pkf, rayon }, onStep = () => {}) {
+  async function searchByPK({ ligne, pkd, pkf, rayon }, onStep = () => {}, stillWanted = () => true) {
     onStep('Lecture du tracé de la ligne (SNCF Open Data)…');
     const [line, pns] = await Promise.all([getLine(ligne), getPN(ligne)]);
     const a = Math.min(pkd, pkf), b = Math.max(pkd, pkf);
@@ -353,6 +358,7 @@ way["highway"~"${HW}"](around.r:15)->.h;
     }
     let osm = [];
     for (let k = 0; k < chunks.length; k++) {
+      if (!stillWanted()) throw Object.assign(new Error('annulée'), { cancelled: true });
       onStep(`Recherche des accès dans OpenStreetMap… (${k + 1}/${chunks.length})`);
       const part = sample([chunks[k]], 60)[0];
       const ar = part.map(p => p[0].toFixed(6) + ',' + p[1].toFixed(6)).join(',');
