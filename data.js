@@ -213,9 +213,12 @@ const Data = (() => {
 
   async function overpass(q) {
     let lastErr;
-    for (const url of OVERPASS) {
-      try { return await getJSON(url, { method: 'POST', body: new URLSearchParams({ data: q }) }, 120000); }
-      catch (e) { lastErr = e; }
+    for (const pass of [0, 1]) {
+      for (const url of OVERPASS) {
+        try { return await getJSON(url, { method: 'POST', body: new URLSearchParams({ data: q }) }, 120000); }
+        catch (e) { lastErr = e; }
+      }
+      if (!pass) await new Promise(r => setTimeout(r, 8000)); // serveurs saturés : on patiente puis on retente
     }
     throw new Error('OpenStreetMap (Overpass) ne répond pas : ' + (lastErr ? lastErr.message : '') + '. Réessaie dans quelques minutes.');
   }
