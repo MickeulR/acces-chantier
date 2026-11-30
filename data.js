@@ -5,7 +5,7 @@ const Data = (() => {
   const SNCF = 'https://ressources.data.sncf.com/api/explore/v2.1/catalog/datasets/';
   const LINE_DATASETS = ['formes-des-lignes-du-rfn', 'lignes-par-type', 'lignes-par-statut'];
   const PN_DATASET = 'liste-des-passages-a-niveau';
-  const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+  const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 
   /* ---------- PK ---------- */
   // "75+200" -> 75.2 ; "075,2" -> 75.2 ; 75.2 -> 75.2
