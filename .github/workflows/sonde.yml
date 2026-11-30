@@ -5,6 +5,8 @@ on:
       ligne: { default: '420000' }
       pkd: { default: '68' }
       pkf: { default: '86' }
+permissions:
+  contents: write
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -13,5 +15,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: node tools/dump.js "${{ inputs.ligne }}" "${{ inputs.pkd }}" "${{ inputs.pkf }}"
-      - uses: actions/upload-artifact@v4
-        with: { name: dump, path: dump.json, retention-days: 1 }
+      - run: |
+          gzip -9 dump.json
+          git config user.name bot; git config user.email bot@users.noreply.github.com
+          git checkout --orphan dump-data; git rm -rfq --cached .; git add dump.json.gz; git commit -qm dump; git push -f origin dump-data
