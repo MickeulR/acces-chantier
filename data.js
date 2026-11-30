@@ -269,6 +269,8 @@ way["railway"~"^(rail|light_rail|narrow_gauge)$"](around:60,${around})->.r;
   node["barrier"~"^(gate|lift_gate|swing_gate|sliding_gate)$"](around.r:40);
 );
 out body;
+node["power"="catenary_mast"](around.r:12);
+out body;
 way["highway"~"${HW}"](around.r:40)->.h;
 .h out tags geom;
 .r out tags geom;`;
@@ -384,6 +386,7 @@ way["highway"~"${HW}"](around.r:40)->.h;
     }
     const ctx = sample(corridor(line, pns, a - 15, b + 15), 800);
     const voiesP = getVoies(ligne, ctx.concat(lines), a - 3, b + 3).catch(() => []);
+    const pontsP = sncfRecords('liste-des-ponts-route', ligne).then(rs => rs.map(r => { const p = readPoint(r); return p ? { lat: p[0], lon: p[1], pk: parsePK(r.pk), nom: r.libelle || '', obstacle: r.obstacle || '' } : null; }).filter(Boolean)).catch(() => []);
     onStep('Recherche des accès dans OpenStreetMap…');
     // découpage en tronçons d'environ 3 km : requêtes légères, serveurs moins saturés
     const chunks = [];
@@ -406,7 +409,12 @@ way["highway"~"${HW}"](around.r:40)->.h;
     }
     const found = [];
     const seen = new Set();
-    for (const el of osm) { if (el.type !== 'node' || seen.has(el.id)) continue; seen.add(el.id); found.push(osmToAcces(el)); }
+    const poteaux = [], seenP = new Set();
+    for (const el of osm) {
+      if (el.type !== 'node' || seen.has(el.id)) continue;
+      if (el.tags && el.tags.power === 'catenary_mast') { if (!seenP.has(el.id)) { seenP.add(el.id); poteaux.push([+el.lat.toFixed(6), +el.lon.toFixed(6), el.tags.ref || '']); } continue; }
+      seen.add(el.id); found.push(osmToAcces(el));
+    }
     // PN SNCF : vérification / complément
     for (const pn of pns) {
       if (!isFinite(pn.pk) || pn.pk < a - 0.02 || pn.pk > b + 0.02) continue;
@@ -421,6 +429,15 @@ way["highway"~"${HW}"](around.r:40)->.h;
       }
     }
     for (const f of roadsToAcces(osm, found)) if (!found.some(x => x.key === f.key)) found.push(f);
+    // ponts-route officiels SNCF : vérification / complément
+    const ponts = await pontsP;
+    for (const pr of ponts) {
+      if (!isFinite(pr.pk) || pr.pk < a - 0.02 || pr.pk > b + 0.02) continue;
+      const near = found.filter(f => /^Route (sur|croisant)/.test(f.type)).map(f => [dist([f.lat, f.lon], [pr.lat, pr.lon]), f]).sort((x, y) => x[0] - y[0])[0];
+      const label = 'Pont-route' + (pr.nom ? ' ' + pr.nom : '') + (pr.obstacle ? ' (' + pr.obstacle + ')' : '');
+      if (near && near[0] < 120) { const f = near[1]; f.sources.push('SNCF'); f.pkOfficiel = pr.pk; f.nom = label; f.type = 'Route sur la voie (pont-route)'; }
+      else found.push({ key: 'sncfpr:' + pr.pk, lat: pr.lat, lon: pr.lon, type: 'Route sur la voie (pont-route)', nom: label, detail: 'pont-route SNCF', sources: ['SNCF'], statut: 'probable', pkOfficiel: pr.pk });
+    }
     const uniq = thin(dedupe(found));
     found.length = 0; found.push(...uniq);
     const nomOSM = (osm.find(e => e.tags && e.tags.railway && e.tags.name && e.tags.ref === String(ligne)) || osm.find(e => e.tags && e.tags.railway === 'rail' && e.tags.name) || {}).tags?.name;
@@ -437,7 +454,7 @@ way["highway"~"${HW}"](around.r:40)->.h;
       if (pts.length > 1) voiesOSM.push({ nom: (t['ref:FR:SNCF_Reseau'] || '').split(',')[2] || '', type: t.service || 'voie', pts });
     }
     const voies = voiesOSM.length ? voiesOSM : await voiesP;
-    return { acces: found.filter(f => f.dVoie <= rayon + 50), lines: lines.map(l => l.map(p => [p[0], p[1], p[2]])), contexte, voies, nomLigne: nomOSM || line.nom, pnCount: pns.length };
+    return { acces: found.filter(f => f.dVoie <= rayon + 50), lines: lines.map(l => l.map(p => [p[0], p[1], p[2]])), contexte, voies, poteaux, nomLigne: nomOSM || line.nom, pnCount: pns.length };
   }
 
   /* Recherche de secours : zone dessinée sur la carte (2 points) */
@@ -458,7 +475,8 @@ way["highway"~"${HW}"](around.r:40)->.h;
     view: `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`,
     go: `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=driving`,
     waze: `https://waze.com/ul?ll=${lat},${lon}&navigate=yes`,
-    imajnet: `https://gecko.imajnet.net/#loc=${lat},${lon};map=OSM;zoom=18;`
+    imajnet: `https://gecko.imajnet.net/#loc=${lat},${lon};map=OSM;zoom=18;`,
+    streetview: `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lon}`
   });
 
   return { parsePK, fmtPK, dist, nearestOnLines, searchByPK, searchByBox, links, corridor, _readGeom: readGeom, _readPoint: readPoint };

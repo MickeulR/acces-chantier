@@ -64,7 +64,7 @@
       <label>Filtre PK fin<input id="fPkf" inputmode="text" autocomplete="off"></label>
       <button id="fReset" class="btn" type="button" title="Revenir aux PK du chantier">Tout</button>
     </div>
-    <div class="seg base" id="baseSeg"><button type="button" data-b="plan" class="on">Plan</button><button type="button" data-b="sat">Satellite</button></div>
+    <div class="seg base" id="baseSeg"><button type="button" data-b="plan" class="on">Plan</button><button type="button" data-b="sat">Satellite</button><button type="button" id="btnPoteaux" aria-pressed="false">Poteaux</button></div>
     <div id="map" class="map"></div>
     <div class="legend"><span><i style="background:#e11d48"></i>Zone filtrée</span><span><i style="background:#9aa3b2"></i>Chantier hors filtre</span><span><i style="background:#111"></i>Reste de la ligne</span><span><i class="dot" style="background:#1d8a4b"></i>Confirmé</span><span><i class="dot" style="background:#d97706"></i>Probable</span><span><i class="dot" style="background:#5b6b88"></i>À vérifier</span></div>
     <button id="btnSearch" class="btn primary big search">↻ Relancer la recherche</button>
@@ -83,31 +83,42 @@
 </main>
 
 <!-- Fenêtre d'un accès -->
-<dialog id="dlg">
-  <form method="dialog" id="dlgForm">
-    <h3 id="dTitle"></h3>
-    <p id="dMeta" class="hint"></p>
-    <div id="dMap" class="minimap"></div>
-    <div class="grid2">
-      <a id="lView" class="btn" target="_blank" rel="noopener">👁 Voir (Maps)</a>
-      <a id="lImaj" class="btn" target="_blank" rel="noopener">📷 Imajnet</a>
-      <a id="lGo" class="btn primary" target="_blank" rel="noopener">🚗 Y aller (Maps)</a>
-      <a id="lWaze" class="btn primary" target="_blank" rel="noopener">🚗 Y aller (Waze)</a>
+<dialog id="dlg" class="fiche-dlg">
+  <form method="dialog" id="dlgForm" class="fiche">
+    <div class="fhead">
+      <h3 id="dTitle"></h3>
+      <button value="save" class="ico save" aria-label="Enregistrer" title="Enregistrer"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/></svg></button>
+      <button value="cancel" class="ico close" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
-    <label>Nom<input id="dNom"></label>
-    <label class="check"><input type="checkbox" id="dPortail"> Portail présent</label>
-    <label>Commentaire (clé, portail, stationnement…)<textarea id="dCom" rows="3"></textarea></label>
+    <p id="dMeta" class="meta"></p>
+    <div id="dMap" class="minimap"></div>
+    <div class="links5">
+      <a id="lView" class="btn" target="_blank" rel="noopener">Voir<small>Maps</small></a>
+      <a id="lSV" class="btn" target="_blank" rel="noopener">Street<small>View</small></a>
+      <a id="lImaj" class="btn" target="_blank" rel="noopener">Imajnet<small>photos</small></a>
+      <a id="lGo" class="btn primary" target="_blank" rel="noopener">Y aller<small>Maps</small></a>
+      <a id="lWaze" class="btn primary" target="_blank" rel="noopener">Y aller<small>Waze</small></a>
+    </div>
+    <input id="dNom" placeholder="Nom de l'accès" aria-label="Nom">
+    <div class="frow">
+      <label class="check"><input type="checkbox" id="dPortail"> Portail</label>
+      <label class="check"><input type="checkbox" id="dCode"> Code</label>
+      <input id="dCodeVal" placeholder="Code" aria-label="Code" hidden>
+    </div>
+    <div class="frow park"><span>Stationnement</span><div class="seg" id="dPark"><button type="button" data-p="facile">Facile</button><button type="button" data-p="difficile">Difficile</button></div></div>
+    <textarea id="dCom" rows="2" placeholder="Commentaire (clé, consignes…)" aria-label="Commentaire"></textarea>
     <div class="seg" id="dStatut">
       <button type="button" data-s="confirme">Confirmé</button>
       <button type="button" data-s="probable">Probable</button>
       <button type="button" data-s="averifier">À vérifier</button>
     </div>
-    <div class="grid2">
-      <button value="save" class="btn primary">Enregistrer</button>
-      <button value="cancel" class="btn">Fermer</button>
-    </div>
-    <button type="button" id="dDel" class="btn danger small">Retirer cet accès du chantier</button>
+    <div class="photos"><div id="dPhotos" class="thumbs"></div><label class="btn addph">+ Photo<input id="dPhotoIn" type="file" accept="image/*" capture="environment" hidden></label></div>
+    <button type="button" id="dDel" class="linkdanger">Retirer cet accès du chantier</button>
   </form>
+</dialog>
+<dialog id="dlgPhoto" class="photo-dlg">
+  <img id="phImg" alt="Photo de l'accès">
+  <div class="grid2"><button type="button" id="phDel" class="btn danger">Supprimer la photo</button><button type="button" id="phClose" class="btn primary">Fermer</button></div>
 </dialog>
 
 <!-- Données du chantier -->
@@ -131,6 +142,7 @@
     <button type="button" id="btnCsv" class="btn">Exporter en Excel (CSV)</button>
     <button type="button" id="btnExpCh" class="btn">Exporter ce chantier (fichier de sauvegarde)</button>
     <label class="btn">Importer un fichier de sauvegarde<input id="fileImpCh" type="file" accept=".json,application/json" hidden></label>
+    <button type="button" id="btnOffline" class="btn">Télécharger la carte pour le hors réseau</button>
     <button value="close" class="btn primary">Fermer</button>
   </form>
 </dialog>
