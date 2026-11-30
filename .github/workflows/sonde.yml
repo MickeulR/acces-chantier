@@ -4,12 +4,9 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - name: SNCF catalogue poteaux / supports / catenaire
+      - name: SNCF voies et ponts
         continue-on-error: true
         run: |
-          for q in poteau support cat%C3%A9naire caten%C3%A9re %C3%A9lectrification signal; do echo "== $q"; curl -s -m 60 "https://ressources.data.sncf.com/api/explore/v2.1/catalog/datasets?limit=50&where=search(%22$q%22)&select=dataset_id" | jq -r '.results[]?.dataset_id'; done
-      - name: OSM poteaux catenaire et bornes PK zone 420000 PK 78-82
-        continue-on-error: true
-        run: |
-          curl -s -m 120 -A "acces-chantier-diag/1.0" https://overpass-api.de/api/interpreter --data-urlencode 'data=[out:json][timeout:60];(node["power"="catenary_mast"](48.47,1.50,48.52,1.57);node["railway"="milestone"](48.47,1.50,48.52,1.57););out tags;' | jq -c '[.elements[].tags | (.power // .railway) ] | group_by(.) | map({k:.[0],n:length})'
-          curl -s -m 120 -A "acces-chantier-diag/1.0" https://overpass-api.de/api/interpreter --data-urlencode 'data=[out:json][timeout:60];(node["power"="catenary_mast"](48.47,1.50,48.52,1.57);node["railway"="milestone"](48.47,1.50,48.52,1.57););out tags 8;' | jq -c '.elements[].tags'
+          for ds in fichier-de-formes-des-voies-du-reseau-ferre-national liste-des-ponts-route; do echo "== $ds"
+          curl -s -m 60 "https://ressources.data.sncf.com/api/explore/v2.1/catalog/datasets/$ds/records?where=code_ligne%3D%22420000%22&limit=3" | jq -c '.total_count, (.results[]? | with_entries(if (.value|type)=="object" then .value=(.value|tostring|.[0:100]) else . end))'
+          done
