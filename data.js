@@ -5,7 +5,7 @@ const Data = (() => {
   const SNCF = 'https://ressources.data.sncf.com/api/explore/v2.1/catalog/datasets/';
   const LINE_DATASETS = ['formes-des-lignes-du-rfn', 'lignes-par-type', 'lignes-par-statut'];
   const PN_DATASET = 'liste-des-passages-a-niveau';
-  const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+  const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 
   /* ---------- PK ---------- */
   // "75+200" -> 75.2 ; "075,2" -> 75.2 ; 75.2 -> 75.2
@@ -213,12 +213,12 @@ const Data = (() => {
 
   async function overpass(q) {
     let lastErr;
-    for (const pass of [0, 1]) {
+    for (const pass of [0, 1, 2, 3]) {
       for (const url of OVERPASS) {
-        try { return await getJSON(url, { method: 'POST', body: new URLSearchParams({ data: q }) }, 120000); }
+        try { return await getJSON(url, { method: 'POST', body: new URLSearchParams({ data: q }) }, 50000); }
         catch (e) { lastErr = e; }
       }
-      if (!pass) await new Promise(r => setTimeout(r, 8000)); // serveurs saturés : on patiente puis on retente
+      if (pass < 3) await new Promise(r => setTimeout(r, 4000 * (pass + 1))); // serveurs saturés : on patiente puis on retente
     }
     throw new Error('OpenStreetMap (Overpass) ne répond pas : ' + (lastErr ? lastErr.message : '') + '. Réessaie dans quelques minutes.');
   }
@@ -234,7 +234,7 @@ const Data = (() => {
 
   const HW = '^(track|service|unclassified|residential|tertiary|secondary|primary|living_street)$';
   function osmQuery(around, rayon) {
-    return `[out:json][timeout:120];
+    return `[out:json][timeout:45];
 way["railway"~"^(rail|light_rail|narrow_gauge)$"](around:${Math.min(rayon, 120)},${around})->.r;
 (
   node["railway"~"^(level_crossing|crossing|hirail_access)$"](around:${rayon},${around});
