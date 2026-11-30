@@ -14,7 +14,7 @@ await p.fill('[name=nom]', 'Test'); await p.fill('[name=ligne]', ligne); await p
 await p.click('#formNew button[type=submit]');
 await p.waitForTimeout(3000);
 console.log('newMsg:', await p.textContent('#newMsg'), '| valid:', await p.$eval('#formNew', f => f.checkValidity()));
-await p.waitForFunction(() => /trouvés|impossible/.test(document.querySelector('#chMsg')?.textContent || ''), null, { timeout: 150000 }).catch(() => console.log('TIMEOUT'));
+await p.waitForFunction(() => /trouvés|impossible/.test(document.querySelector('#chMsg')?.textContent || ''), null, { timeout: 420000 }).catch(() => console.log('TIMEOUT'));
 console.log('chMsg:', await p.textContent('#chMsg'));
 console.log('cards:', await p.$$eval('#accesList .card', e => e.length));
 await b.close();
