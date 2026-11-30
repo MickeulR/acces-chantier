@@ -1,12 +1,17 @@
 name: Test sur données réelles
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      ligne: { default: '420000' }
+      pkd: { default: '68' }
+      pkf: { default: '86' }
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - name: SNCF voies et ponts
-        continue-on-error: true
-        run: |
-          for ds in fichier-de-formes-des-voies-du-reseau-ferre-national liste-des-ponts-route; do echo "== $ds"
-          curl -s -m 60 "https://ressources.data.sncf.com/api/explore/v2.1/catalog/datasets/$ds/records?where=code_ligne%3D%22420000%22&limit=3" | jq -c '.total_count, (.results[]? | with_entries(if (.value|type)=="object" then .value=(.value|tostring|.[0:100]) else . end))'
-          done
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node tools/dump.js "${{ inputs.ligne }}" "${{ inputs.pkd }}" "${{ inputs.pkf }}"
+      - uses: actions/upload-artifact@v4
+        with: { name: dump, path: dump.json, retention-days: 1 }
