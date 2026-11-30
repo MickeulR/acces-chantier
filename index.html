@@ -15,6 +15,7 @@
 <header class="top">
   <button id="btnBack" class="icon-btn" hidden aria-label="Retour">‹</button>
   <h1 id="title">Accès chantier</h1>
+  <button id="btnDelCh" class="icon-btn trash" hidden aria-label="Supprimer le chantier" title="Supprimer le chantier"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
   <span id="net" class="net" title="Connexion"></span>
 </header>
 
@@ -58,18 +59,24 @@
   <!-- CHANTIER -->
   <section id="vChantier" class="view" hidden>
     <div id="chInfo" class="chinfo"></div>
+    <div class="pkfilter" id="pkFilter">
+      <label>Filtre PK début<input id="fPkd" inputmode="text" autocomplete="off"></label>
+      <label>Filtre PK fin<input id="fPkf" inputmode="text" autocomplete="off"></label>
+      <button id="fReset" class="btn" type="button" title="Revenir aux PK du chantier">Tout</button>
+    </div>
+    <div class="seg base" id="baseSeg"><button type="button" data-b="plan" class="on">Plan</button><button type="button" data-b="sat">Satellite</button></div>
     <div id="map" class="map"></div>
-    <div class="legend"><span><i style="background:#e11d48"></i>Zone du chantier</span><span><i style="background:#111"></i>Reste de la ligne</span><span><i style="background:#1d8a4b;height:10px;width:10px;border-radius:50%"></i>Confirmé</span><span><i style="background:#d97706;height:10px;width:10px;border-radius:50%"></i>Probable</span></div>
-    <div class="tools">
-      <button id="btnSearch" class="btn">↻ Relancer la recherche</button>
+    <div class="legend"><span><i style="background:#e11d48"></i>Zone filtrée</span><span><i style="background:#9aa3b2"></i>Chantier hors filtre</span><span><i style="background:#111"></i>Reste de la ligne</span><span><i class="dot" style="background:#1d8a4b"></i>Confirmé</span><span><i class="dot" style="background:#d97706"></i>Probable</span><span><i class="dot" style="background:#5b6b88"></i>À vérifier</span></div>
+    <button id="btnSearch" class="btn primary big search">↻ Relancer la recherche</button>
+    <div class="row2 adds">
       <button id="btnAddHere" class="btn">+ Accès à ma position</button>
       <button id="btnAddMap" class="btn">+ Accès sur la carte</button>
-      <button id="btnCsv" class="btn">Export Excel (CSV)</button>
     </div>
     <p id="chMsg" class="msg"></p>
-    <div class="filters" id="filters"></div>
+    <div class="fgroup"><span>Statut</span><div class="filters" id="filters"></div></div>
+    <div class="fgroup"><span>Type</span><div class="filters" id="filtersType"></div></div>
+    <div class="fgroup"><span>Source</span><div class="filters" id="filtersSrc"></div></div>
     <div id="accesList" class="list"></div>
-    <button id="btnDelCh" class="btn danger small">Supprimer le chantier</button>
   </section>
 </main>
 
@@ -97,6 +104,18 @@
       <button value="cancel" class="btn">Fermer</button>
     </div>
     <button type="button" id="dDel" class="btn danger small">Retirer cet accès du chantier</button>
+  </form>
+</dialog>
+
+<!-- Données du chantier -->
+<dialog id="dlgCh">
+  <form method="dialog" class="form">
+    <h3>Données du chantier</h3>
+    <p class="hint">Exporter pour Excel, ou garder / partager un fichier de ce chantier. Importer un fichier ajoute ses chantiers et accès confirmés à l'appli.</p>
+    <button type="button" id="btnCsv" class="btn">Exporter en Excel (CSV)</button>
+    <button type="button" id="btnExpCh" class="btn">Exporter ce chantier (fichier de sauvegarde)</button>
+    <label class="btn">Importer un fichier de sauvegarde<input id="fileImpCh" type="file" accept=".json,application/json" hidden></label>
+    <button value="close" class="btn primary">Fermer</button>
   </form>
 </dialog>
 

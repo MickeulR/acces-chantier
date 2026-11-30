@@ -31,13 +31,15 @@
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
 
-  let current = null, map = null, layers = null, filter = 'tous', picking = null;
+  let current = null, map = null, layers = null, filter = 'tous', fType = 'tous', fSrc = 'tous', picking = null, baseLayers = null;
 
   /* ---------- Navigation ---------- */
   function show(view, title) {
     for (const v of ['vHome', 'vNew', 'vChantier']) $(v).hidden = v !== view;
     $('btnBack').hidden = view === 'vHome';
     $('title').textContent = title || 'Accès chantier';
+    $('btnDelCh').hidden = view !== 'vChantier';
+    $('title').classList.toggle('clickable', view === 'vChantier');
     window.scrollTo(0, 0);
   }
   $('btnBack').onclick = () => { history.length > 1 && location.hash ? history.back() : home(); };
@@ -80,17 +82,18 @@
     current = c;
     history[replace ? 'replaceState' : 'pushState'](null, '', '#chantier');
     show('vChantier', c.nom);
-    $('chMsg').textContent = ''; filter = 'tous';
-    searchId++; searching = false; $('btnSearch').textContent = '↻ Relancer la recherche';
+    $('chMsg').textContent = ''; filter = fType = fSrc = 'tous';
+    $('pkFilter').hidden = c.mode === 'carte'; syncFilterInputs();
+    searchId++; searching = false; $('btnSearch').textContent = '↻ Relancer la recherche'; $('btnSearch').classList.remove('busy');
     initMap(); render();
     if (!c.majRecherche) runSearch(); // recherche jamais terminée (appli fermée pendant la recherche…)
   }
 
   function initMap() {
     if (!map) {
-      map = L.map('map', { zoomControl: true });
-      const plan = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
-      L.control.layers({ 'Plan': plan, 'Satellite': satLayer() }, null, { position: 'topleft' }).addTo(map);
+      map = L.map('map', { zoomControl: false });
+      baseLayers = { plan: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }), sat: satLayer() };
+      baseLayers.plan.addTo(map);
       layers = L.layerGroup().addTo(map);
       const Zoom = L.Control.extend({ options: { position: 'topright' }, onAdd() {
         const b = L.DomUtil.create('button', 'zoom-zone'); b.type = 'button'; b.textContent = '⤢'; b.setAttribute('aria-label', 'Voir toute la zone du chantier'); b.title = 'Voir toute la zone du chantier';
@@ -104,45 +107,80 @@
   const color = s => ({ confirme: '#1d8a4b', probable: '#d97706', averifier: '#5b6b88' }[s] || '#5b6b88');
   const satLayer = () => L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Imagerie © Esri' });
   let zoneBounds = [], keepView = false;
+  const filtrePK = c => { const a = isFinite(c.fpkd) ? c.fpkd : c.pkd, b = isFinite(c.fpkf) ? c.fpkf : c.pkf; return [Math.min(a, b), Math.max(a, b)]; };
+  // découpe une ligne [[lat,lon,pk]] en morceaux dans / hors du filtre
+  function splitPK(l, fa, fb) {
+    const parts = []; let cur = null;
+    const push = (p, inn) => { if (!cur || cur.inn !== inn) { const prev = cur && cur.pts[cur.pts.length - 1]; cur = { inn, pts: prev ? [prev] : [] }; parts.push(cur); } cur.pts.push(p); };
+    for (let i = 0; i < l.length; i++) {
+      const p = l[i];
+      if (i > 0) { const q = l[i - 1]; for (const cut of (q[2] < p[2] ? [fa, fb] : [fb, fa])) if ((q[2] - cut) * (p[2] - cut) < 0) { const t = (cut - q[2]) / (p[2] - q[2]); const x = [q[0] + (p[0] - q[0]) * t, q[1] + (p[1] - q[1]) * t, cut]; push(x, cur.inn); cur = { inn: !cur.inn, pts: [x] }; parts.push(cur); } }
+      push(p, p[2] >= fa && p[2] <= fb);
+    }
+    return parts.filter(x => x.pts.length >= 2);
+  }
+  function pointAtPK(lines, pk) {
+    for (const l of lines) for (let i = 1; i < l.length; i++) { const q = l[i - 1], p = l[i]; if ((q[2] - pk) * (p[2] - pk) <= 0 && q[2] !== p[2]) { const t = (pk - q[2]) / (p[2] - q[2]); return [q[0] + (p[0] - q[0]) * t, q[1] + (p[1] - q[1]) * t]; } }
+    return null;
+  }
+  function syncFilterInputs() { const c = current; if (!c || c.mode === 'carte') return; const [fa, fb] = filtrePK(c); $('fPkd').value = Data.fmtPK(c.pkd > c.pkf ? fb : fa); $('fPkf').value = Data.fmtPK(c.pkd > c.pkf ? fa : fb); }
+  async function applyFilter() {
+    const c = current; let a = Data.parsePK($('fPkd').value), b = Data.parsePK($('fPkf').value);
+    const lo = Math.min(c.pkd, c.pkf), hi = Math.max(c.pkd, c.pkf);
+    if (!isFinite(a)) a = c.pkd; if (!isFinite(b)) b = c.pkf;
+    a = Math.max(lo, Math.min(hi, a)); b = Math.max(lo, Math.min(hi, b));
+    c.fpkd = a; c.fpkf = b; syncFilterInputs(); await save(); render();
+  }
+  $('fPkd').onchange = applyFilter; $('fPkf').onchange = applyFilter;
+  $('fReset').onclick = async () => { delete current.fpkd; delete current.fpkf; syncFilterInputs(); await save(); render(); };
+  for (const b of $('baseSeg').querySelectorAll('button')) b.onclick = () => {
+    for (const x of $('baseSeg').querySelectorAll('button')) x.classList.toggle('on', x === b);
+    for (const k in baseLayers) map.removeLayer(baseLayers[k]); baseLayers[b.dataset.b].addTo(map);
+  };
   function zoomZone() { if (zoneBounds.length) map.fitBounds(zoneBounds, { padding: [24, 24] }); else map.setView([46.6, 2.4], 5); }
   function render(keep) {
     keepView = !!keep;
     const c = current; if (!c) return;
     $('chInfo').innerHTML = (c.mode === 'carte' ? 'Zone définie sur la carte' : `Ligne <b>${esc(c.ligne)}</b>${c.nomLigne ? ' (' + esc(c.nomLigne) + ')' : ''} · PK <b>${Data.fmtPK(c.pkd)}</b> → <b>${Data.fmtPK(c.pkf)}</b>`) +
       `<br><span class="hint">Dernière recherche : ${fmtDate(c.majRecherche)}${navigator.onLine ? '' : ' · hors connexion : données enregistrées affichées'}</span>`;
+    // filtre PK
+    const [fa, fb] = filtrePK(c);
+    const inF = a => c.mode === 'carte' || !isFinite(a.pk) || (a.pk >= fa && a.pk <= fb);
     // carte
     layers.clearLayers();
     const bounds = [];
-    // grisé autour de la zone du chantier
-    const zl = (c.lines || []).flat();
-    if (zl.length) {
-      const lat = zl.map(p => p[0]), lon = zl.map(p => p[1]);
-      const m = 0.004, s = Math.min(...lat) - m, n = Math.max(...lat) + m, w = Math.min(...lon) - m * 1.5, e = Math.max(...lon) + m * 1.5;
-      L.polygon([[[-85, -180], [-85, 180], [85, 180], [85, -180]], [[s, w], [s, e], [n, e], [n, w]]], { stroke: false, fillColor: '#1f2937', fillOpacity: .45, interactive: false }).addTo(layers);
-    }
     for (const l of c.contexte || []) L.polyline(l, { color: '#111', weight: 3, opacity: .9, interactive: false }).addTo(layers);
     for (const l of c.lines || []) {
-      const ll = l.map(p => [p[0], p[1]]);
-      L.polyline(ll, { color: '#fff', weight: 10, opacity: .9 }).addTo(layers);
-      L.polyline(ll, { color: '#e11d48', weight: 6, opacity: 1 }).addTo(layers);
-      bounds.push(...ll);
+      for (const part of c.mode === 'carte' ? [{ inn: true, pts: l }] : splitPK(l, fa, fb)) {
+        const ll = part.pts.map(p => [p[0], p[1]]);
+        if (part.inn) { L.polyline(ll, { color: '#fff', weight: 10, opacity: .9, interactive: false }).addTo(layers); L.polyline(ll, { color: '#e11d48', weight: 6, interactive: false }).addTo(layers); bounds.push(...ll); }
+        else L.polyline(ll, { color: '#9aa3b2', weight: 6, opacity: .95, interactive: false }).addTo(layers);
+      }
     }
     if (c.mode !== 'carte' && c.lines?.length) {
-      const all = c.lines.flat(), ends = [all.reduce((m, p) => p[2] < m[2] ? p : m), all.reduce((m, p) => p[2] > m[2] ? p : m)];
-      for (const p of ends) L.marker([p[0], p[1]], { icon: L.divIcon({ className: 'pk-label', html: 'PK ' + Data.fmtPK(p[2]), iconSize: null }) }).addTo(layers);
+      for (const pk of [fa, fb]) { const p = pointAtPK(c.lines, pk); if (p) L.marker(p, { icon: L.divIcon({ className: 'pk-label', html: 'PK ' + Data.fmtPK(pk), iconSize: null }), interactive: false }).addTo(layers); }
     }
-    for (const a of c.acces) {
+    // filtres
+    const cat = a => /Passage à niveau/.test(a.type) ? 'PN' : /Chemin|Voie de service/.test(a.type) ? 'Chemin' : /^Route/.test(a.type) ? 'Pont / route' : 'Autre';
+    const base = c.acces.filter(inF);
+    const okS = a => filter === 'tous' || a.statut === filter, okT = a => fType === 'tous' || cat(a) === fType, okR = a => fSrc === 'tous' || a.sources.includes(fSrc);
+    const chips = (id, cur, vals, label, count, set) => {
+      $(id).innerHTML = ['tous', ...vals].map(k => `<button data-v="${esc(k)}" class="${cur === k ? 'on' : ''}">${k === 'tous' ? 'Tous' : esc(label(k))} (${count(k)})</button>`).join('');
+      for (const b of $(id).querySelectorAll('button')) b.onclick = () => { set(b.dataset.v); render(true); };
+    };
+    chips('filters', filter, Object.keys(STATUT), k => STATUT[k], k => base.filter(a => (k === 'tous' || a.statut === k) && okT(a) && okR(a)).length, v => filter = v);
+    chips('filtersType', fType, ['PN', 'Chemin', 'Pont / route', 'Autre'], k => k, k => base.filter(a => (k === 'tous' || cat(a) === k) && okS(a) && okR(a)).length, v => fType = v);
+    const srcs = [...new Set(c.acces.flatMap(a => a.sources))];
+    chips('filtersSrc', fSrc, srcs, k => k, k => base.filter(a => (k === 'tous' || a.sources.includes(k)) && okS(a) && okT(a)).length, v => fSrc = v);
+    const vis = base.filter(a => okS(a) && okT(a) && okR(a));
+    for (const a of vis) {
       L.circleMarker([a.lat, a.lon], { radius: 9, color: '#fff', weight: 2, fillColor: color(a.statut), fillOpacity: 1 }).addTo(layers).on('click', () => openAcces(a.key));
       bounds.push([a.lat, a.lon]);
     }
     zoneBounds = bounds;
     if (!keepView) zoomZone();
-    // filtres
-    const counts = { tous: c.acces.length }; for (const s in STATUT) counts[s] = c.acces.filter(a => a.statut === s).length;
-    $('filters').innerHTML = ['tous', 'confirme', 'probable', 'averifier'].map(k => `<button data-f="${k}" class="${filter === k ? 'on' : ''}">${k === 'tous' ? 'Tous' : STATUT[k]} (${counts[k]})</button>`).join('');
-    for (const b of $('filters').querySelectorAll('button')) b.onclick = () => { filter = b.dataset.f; render(true); };
     // liste triée par PK
-    const list = c.acces.filter(a => filter === 'tous' || a.statut === filter).slice().sort((x, y) => (isFinite(x.pk) ? x.pk : 1e9) - (isFinite(y.pk) ? y.pk : 1e9) || (x.dDep || 0) - (y.dDep || 0));
+    const list = vis.slice().sort((x, y) => (isFinite(x.pk) ? x.pk : 1e9) - (isFinite(y.pk) ? y.pk : 1e9) || (x.dDep || 0) - (y.dDep || 0));
     const rev = c.mode !== 'carte' && c.pkd > c.pkf; if (rev) list.reverse();
     $('accesList').innerHTML = list.length ? list.map(a => `<div class="card ${a.statut}" data-k="${esc(a.key)}">
       <div class="t"><span>${esc(a.nom)}</span><span class="pk">${isFinite(a.pk) ? (a.pkOfficiel !== undefined && isFinite(a.pkOfficiel) ? 'PK ' : 'PK ≈ ') + Data.fmtPK(a.pk) : ''}</span></div>
@@ -161,11 +199,11 @@
     if (!navigator.onLine) { msg.className = 'msg err'; msg.textContent = 'Pas de réseau : la recherche a besoin d\'internet. Tes données enregistrées restent consultables.'; return; }
     const my = ++searchId; searching = true; lastProgress = Date.now();
     const wanted = () => my === searchId && current === c;
-    $('btnSearch').textContent = '↻ Relancer (recherche en cours…)'; msg.className = 'msg';
-    if (auto) msg.textContent = 'Reprise de la recherche…';
+    const btn = $('btnSearch'); btn.classList.add('busy'); msg.className = 'msg'; msg.textContent = '';
+    btn.textContent = auto ? '⏳ Reprise de la recherche…' : '⏳ Recherche en cours…';
     try {
       let res;
-      const step = t => { if (wanted()) { msg.textContent = t; lastProgress = Date.now(); } };
+      const step = t => { if (wanted()) { btn.textContent = '⏳ ' + t.replace(/…$/, '') + ' — appuie pour relancer'; lastProgress = Date.now(); } };
       if (c.mode === 'carte') { step('Recherche des accès dans OpenStreetMap…'); res = await Data.searchByBox(c.p1, c.p2, c.rayon); }
       else res = await Data.searchByPK(c, step, wanted);
       if (!wanted()) return; // une recherche plus récente a pris le relais
@@ -194,7 +232,7 @@
         const b = document.createElement('button'); b.id = 'btnZone'; b.className = 'btn'; b.textContent = 'Zone sur la carte';
         b.onclick = startZonePick; $('chMsg').after(b);
       }
-    } finally { if (my === searchId) { searching = false; $('btnSearch').textContent = '↻ Relancer la recherche'; } }
+    } finally { if (my === searchId) { searching = false; $('btnSearch').textContent = '↻ Relancer la recherche'; $('btnSearch').classList.remove('busy'); } }
   }
   $('btnSearch').onclick = () => runSearch();
   // Retour dans l'appli : si la recherche était figée (Android met l'appli en pause), on la reprend
@@ -275,25 +313,35 @@
     download(c.nom.replace(/[^\w\- ]+/g, '_') + '.csv', '﻿' + rows.map(r => r.map(q).join(sep)).join('\r\n'), 'text/csv;charset=utf-8');
   };
   $('btnDelCh').onclick = async () => {
-    if ($('btnDelCh').dataset.armed !== '1') { $('btnDelCh').dataset.armed = '1'; $('btnDelCh').textContent = 'Appuie encore pour confirmer'; setTimeout(() => { $('btnDelCh').dataset.armed = ''; $('btnDelCh').textContent = 'Supprimer le chantier'; }, 4000); return; }
-    $('btnDelCh').dataset.armed = ''; $('btnDelCh').textContent = 'Supprimer le chantier';
+    const b = $('btnDelCh');
+    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; toast('Appuie encore sur la corbeille pour supprimer ce chantier.', 4000); setTimeout(() => b.dataset.armed = '', 4000); return; }
+    b.dataset.armed = '';
     await DB.del('chantiers', current.id); toast('Chantier supprimé'); home();
   };
+  $('title').onclick = () => { if (current) $('dlgCh').showModal(); };
+  $('btnExpCh').onclick = () => {
+    const data = { app: 'acces-chantier', version: 1, date: new Date().toISOString(), chantiers: [current], referentiel: [] };
+    download('chantier-' + current.nom.replace(/[^\w\- ]+/g, '_') + '.json', JSON.stringify(data), 'application/json');
+  };
+  $('fileImpCh').onchange = e => restoreFile(e, true);
   $('btnBackup').onclick = async () => {
     const data = { app: 'acces-chantier', version: 1, date: new Date().toISOString(), chantiers: await DB.all('chantiers'), referentiel: await DB.all('referentiel') };
     download('sauvegarde-acces-chantier-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(data), 'application/json');
   };
-  $('fileRestore').onchange = async e => {
+  $('fileRestore').onchange = e => restoreFile(e);
+  async function restoreFile(e, fromCh) {
     const file = e.target.files[0]; if (!file) return;
     try {
       const d = JSON.parse(await file.text());
       if (d.app !== 'acces-chantier') throw new Error('fichier non reconnu');
       for (const c of d.chantiers || []) await DB.put('chantiers', c);
       for (const r of d.referentiel || []) await DB.put('referentiel', r);
-      toast(`Restauré : ${(d.chantiers || []).length} chantier(s), ${(d.referentiel || []).length} accès confirmé(s).`, 5000); home();
-    } catch (err) { toast('Restauration impossible : ' + err.message, 5000); }
+      toast(`Importé : ${(d.chantiers || []).length} chantier(s), ${(d.referentiel || []).length} accès confirmé(s).`, 5000);
+      if (fromCh) $('dlgCh').close();
+      home();
+    } catch (err) { toast('Import impossible : ' + err.message, 5000); }
     e.target.value = '';
-  };
+  }
 
   /* ---------- Réseau & hors connexion ---------- */
   const net = () => { $('net').classList.toggle('off', !navigator.onLine); $('net').title = navigator.onLine ? 'Connecté' : 'Hors connexion'; };

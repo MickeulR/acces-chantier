@@ -57,3 +57,16 @@ dialog form{display:grid;gap:12px}
 .pk-label{background:#e11d48;color:#fff;font:700 12px system-ui,sans-serif;padding:3px 6px;border-radius:6px;white-space:nowrap;box-shadow:0 1px 3px #0006;width:auto!important;height:auto!important}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;margin-top:6px}.legend i{display:inline-block;width:22px;height:5px;vertical-align:middle;margin-right:5px;border-radius:3px}
 .minimap{height:200px;border-radius:10px;border:1px solid var(--line)}
+.top h1.clickable{cursor:pointer;text-decoration:underline dotted 2px;text-underline-offset:5px}
+.icon-btn.trash{font-size:0;display:inline-flex;align-items:center;justify-content:center}
+.pkfilter{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end;margin-bottom:8px}
+.pkfilter label{font-size:13px}.pkfilter input{padding:9px}.pkfilter .btn{min-height:44px}
+.seg.base{grid-template-columns:1fr 1fr;margin-bottom:8px}
+.seg.base button.on{background:var(--ink);color:#fff}
+.legend i.dot{width:10px;height:10px;border-radius:50%}
+.btn.search{margin-top:10px;white-space:normal}
+.btn.search.busy{background:#334155;border-color:#334155}
+.adds{margin-top:8px}.adds .btn{font-size:14px}
+.fgroup{display:grid;grid-template-columns:58px 1fr;align-items:center;gap:6px}
+.fgroup>span{font-size:13px;font-weight:700;color:#4a5568}
+.fgroup .filters{margin:4px 0}
