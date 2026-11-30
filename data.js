@@ -130,7 +130,7 @@ const Data = (() => {
       const kd = findKey(r, /^pk_?d(eb(ut)?)?(_r)?$/i), kf = findKey(r, /^pk_?f(in)?(_r)?$/i);
       const pkd = parsePK(r[kd]), pkf = parsePK(r[kf]);
       if (!isFinite(pkd) || !isFinite(pkf)) continue;
-      troncons.push({ coords: [].concat(...parts), pkd, pkf, nom: r.lib_ligne || r.libelle || '' });
+      troncons.push({ coords: [].concat(...parts), pkd, pkf, nom: r.lib_ligne && !/^\d+$/.test(r.lib_ligne) ? r.lib_ligne : '' });
     }
     if (!troncons.length) throw new Error('Tracé de la ligne trouvé (' + used + ') mais sans PK exploitables.');
     return { troncons, nom: troncons[0].nom, source: used };
@@ -304,6 +304,18 @@ way["highway"~"${HW}"](around.r:15)->.h;
     return out;
   }
 
+  // fusionne les doublons (un nœud par voie sur une double voie, etc.)
+  function dedupe(list) {
+    const out = [];
+    const score = a => a.sources.length * 10 + (/\d/.test(a.nom) ? 2 : 0) + (a.nom !== a.type ? 1 : 0);
+    for (const a of list.slice().sort((x, y) => score(y) - score(x))) {
+      const m = out.find(o => o.type === a.type && dist([o.lat, o.lon], [a.lat, a.lon]) < 30);
+      if (m) { m.sources = [...new Set([...m.sources, ...a.sources])]; if (!isFinite(m.pkOfficiel) && isFinite(a.pkOfficiel)) m.pkOfficiel = a.pkOfficiel; }
+      else out.push(a);
+    }
+    return out;
+  }
+
   function osmToAcces(el) {
     const t = el.tags || {};
     const type = TYPE_LABEL(t);
@@ -351,8 +363,11 @@ way["highway"~"${HW}"](around.r:15)->.h;
       }
     }
     for (const f of roadsToAcces(osm, found)) if (!found.some(x => x.key === f.key)) found.push(f);
+    const uniq = dedupe(found);
+    found.length = 0; found.push(...uniq);
+    const nomOSM = (osm.find(e => e.tags && e.tags.railway && e.tags.name && e.tags.ref === String(ligne)) || osm.find(e => e.tags && e.tags.railway === 'rail' && e.tags.name) || {}).tags?.name;
     for (const f of found) { const r = nearestOnLines([f.lat, f.lon], lines); f.pk = isFinite(f.pkOfficiel) ? f.pkOfficiel : r.pk; f.dVoie = Math.round(r.d); }
-    return { acces: found.filter(f => f.dVoie <= rayon + 50), lines: lines.map(l => l.map(p => [p[0], p[1], p[2]])), nomLigne: line.nom, pnCount: pns.length };
+    return { acces: found.filter(f => f.dVoie <= rayon + 50), lines: lines.map(l => l.map(p => [p[0], p[1], p[2]])), nomLigne: nomOSM || line.nom, pnCount: pns.length };
   }
 
   /* Recherche de secours : zone dessinée sur la carte (2 points) */
