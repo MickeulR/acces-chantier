@@ -259,7 +259,7 @@ const Data = (() => {
     return 'Accès';
   };
 
-  const HW = '^(track|service|unclassified|residential|tertiary|secondary|primary|living_street)$';
+  const HW = '^(track|service|unclassified|residential|tertiary|secondary|primary|living_street|path|footway|bridleway)$';
   function osmQuery(around, rayon) {
     return `[out:json][timeout:45];
 way["railway"~"^(rail|light_rail|narrow_gauge)$"](around:${Math.min(rayon, 120)},${around})->.r;
@@ -269,7 +269,7 @@ way["railway"~"^(rail|light_rail|narrow_gauge)$"](around:${Math.min(rayon, 120)}
   node["barrier"~"^(gate|lift_gate|swing_gate|sliding_gate)$"](around.r:40);
 );
 out body;
-way["highway"~"${HW}"](around.r:15)->.h;
+way["highway"~"${HW}"](around.r:40)->.h;
 .h out tags geom;
 .r out tags geom;`;
   }
@@ -282,7 +282,7 @@ way["railway"~"^(rail|light_rail|narrow_gauge)$"](${s},${w},${n},${e})->.r;
   node["barrier"~"^(gate|lift_gate|swing_gate|sliding_gate)$"](around.r:40);
 );
 out body;
-way["highway"~"${HW}"](around.r:15)->.h;
+way["highway"~"${HW}"](around.r:40)->.h;
 .h out tags geom;
 .r out tags geom;`;
   }
@@ -321,14 +321,18 @@ way["highway"~"${HW}"](around.r:15)->.h;
         }
         if (crossed) break;
       }
-      if (crossed || !/^(track|service|unclassified)$/.test(t.highway)) continue;
-      // chemin qui s'approche de la voie : point le plus proche
+      if (crossed) continue;
+      // chemin / route / sentier qui s'approche de la voie : point le plus proche
       let best = { d: Infinity };
       for (const p of g) for (const r of rails) { if (!bbHit(bboxOf([p]), r.bb)) continue; const n = nearestOnLine(p, r.g.map(q => [q[0], q[1], NaN])); if (n.d < best.d) best = { d: n.d, p }; }
-      if (best.d <= 15 && !taken(best.p)) {
-        const type = t.highway === 'track' ? 'Chemin jusqu\'à la voie' : 'Voie de service jusqu\'à la voie';
-        const det = [t.access ? 'accès : ' + t.access : '', t.surface ? 'revêtement : ' + t.surface : ''].filter(Boolean).join(' · ');
-        out.push({ key: 'osmw:' + h.id, lat: best.p[0], lon: best.p[1], type, nom: nom ? type.split(' jusqu')[0] + ' — ' + nom : type, detail: det, sources: ['OSM'], statut: 'probable' });
+      const hw = t.highway;
+      let type = null;
+      if (/^(track|service)$/.test(hw) && best.d <= 20) type = hw === 'track' ? 'Chemin jusqu\'à la voie' : 'Voie de service jusqu\'à la voie';
+      else if (/^(path|footway|bridleway)$/.test(hw) && best.d <= 12) type = 'Sentier jusqu\'à la voie';
+      else if (/^(unclassified|residential|tertiary|secondary|primary|living_street)$/.test(hw) && best.d <= 40) type = 'Route longeant la voie';
+      if (type && !taken(best.p)) {
+        const det = [t.access ? 'accès : ' + t.access : '', t.surface ? 'revêtement : ' + t.surface : '', 'à ' + Math.round(best.d) + ' m du rail'].filter(Boolean).join(' · ');
+        out.push({ key: 'osmw:' + h.id, lat: best.p[0], lon: best.p[1], type, nom: nom ? type.replace(/ (jusqu'à|longeant) la voie/, '') + ' — ' + nom : type, detail: det, sources: ['OSM'], statut: 'probable' });
       }
     }
     return out;
