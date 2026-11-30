@@ -102,6 +102,7 @@ const Data = (() => {
     return null;
   }
   function readPoint(r) {
+    for (const k of ['c_geo', 'geo_point_2d']) if (r[k] && isFinite(r[k].lat) && isFinite(r[k].lon)) return [+r[k].lat, +r[k].lon];
     for (const k of Object.keys(r)) {
       const g = r[k];
       if (g && typeof g === 'object' && isFinite(g.lat) && isFinite(g.lon)) return [+g.lat, +g.lon];
@@ -126,7 +127,7 @@ const Data = (() => {
     const troncons = [];
     for (const r of recs) {
       const parts = readGeom(r); if (!parts) continue;
-      const kd = findKey(r, /^pk_?d(eb(ut)?)?$/i), kf = findKey(r, /^pk_?f(in)?$/i);
+      const kd = findKey(r, /^pk_?d(eb(ut)?)?(_r)?$/i), kf = findKey(r, /^pk_?f(in)?(_r)?$/i);
       const pkd = parsePK(r[kd]), pkf = parsePK(r[kf]);
       if (!isFinite(pkd) || !isFinite(pkf)) continue;
       troncons.push({ coords: [].concat(...parts), pkd, pkf, nom: r.lib_ligne || r.libelle || '' });
@@ -228,15 +229,19 @@ const Data = (() => {
     return 'Accès';
   };
 
+  const HW = '^(track|service|unclassified|residential|tertiary|secondary|primary|living_street)$';
   function osmQuery(around, rayon) {
-    return `[out:json][timeout:90];
+    return `[out:json][timeout:120];
 way["railway"~"^(rail|light_rail|narrow_gauge)$"](around:${rayon},${around})->.r;
 (
   node["railway"~"^(level_crossing|crossing|hirail_access)$"](around:${rayon},${around});
   node["railway"~"access"](around:${rayon},${around});
   node["barrier"~"^(gate|lift_gate|swing_gate|sliding_gate)$"](around.r:40);
 );
-out body;`;
+out body;
+way["highway"~"${HW}"](around.r:15)->.h;
+.h out tags geom;
+.r out tags geom;`;
   }
   function osmQueryBbox(s, w, n, e) {
     return `[out:json][timeout:90];
@@ -247,7 +252,56 @@ way["railway"~"^(rail|light_rail|narrow_gauge)$"](${s},${w},${n},${e})->.r;
   node["barrier"~"^(gate|lift_gate|swing_gate|sliding_gate)$"](around.r:40);
 );
 out body;
-way.r;out geom;`;
+way["highway"~"${HW}"](around.r:15)->.h;
+.h out tags geom;
+.r out tags geom;`;
+  }
+
+
+  /* Routes et chemins qui croisent la voie sans passage à niveau (ponts) ou qui arrivent à la voie */
+  function segInter(a, b, c, d) { // intersection planaire de [a,b] et [c,d] (lat,lon)
+    const k = Math.cos(a[0] * rad);
+    const x1 = a[1] * k, y1 = a[0], x2 = b[1] * k, y2 = b[0], x3 = c[1] * k, y3 = c[0], x4 = d[1] * k, y4 = d[0];
+    const den = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4); if (!den) return null;
+    const t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / den, u = -((x1 - x2) * (y1 - y3) - (y1 - y2) * (x1 - x3)) / den;
+    return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] : null;
+  }
+  const bboxOf = pts => { let s = 90, n = -90, w = 180, e = -180; for (const p of pts) { s = Math.min(s, p[0]); n = Math.max(n, p[0]); w = Math.min(w, p[1]); e = Math.max(e, p[1]); } return [s - 3e-4, w - 3e-4, n + 3e-4, e + 3e-4]; };
+  const bbHit = (A, B) => !(A[2] < B[0] || B[2] < A[0] || A[3] < B[1] || B[3] < A[1]);
+  function roadsToAcces(elements, existing) {
+    const rails = elements.filter(e => e.type === 'way' && e.geometry && e.tags && e.tags.railway).map(e => { const g = e.geometry.map(p => [p.lat, p.lon]); return { g, bb: bboxOf(g), bridge: e.tags.bridge && e.tags.bridge !== 'no', tunnel: e.tags.tunnel && e.tags.tunnel !== 'no' }; });
+    const out = [];
+    const taken = p => existing.concat(out).some(f => dist([f.lat, f.lon], p) < 35);
+    for (const h of elements.filter(e => e.type === 'way' && e.geometry && e.tags && e.tags.highway)) {
+      const g = h.geometry.map(p => [p.lat, p.lon]), bb = bboxOf(g), t = h.tags;
+      const nom = t.name || t.ref || '';
+      let crossed = false;
+      for (const r of rails) {
+        if (!bbHit(bb, r.bb)) continue;
+        for (let i = 0; i < g.length - 1 && !crossed; i++) for (let j = 0; j < r.g.length - 1; j++) {
+          const x = segInter(g[i], g[i + 1], r.g[j], r.g[j + 1]);
+          if (!x) continue;
+          crossed = true;
+          if (taken(x)) break; // déjà un PN / accès à cet endroit
+          const sous = (t.tunnel && t.tunnel !== 'no') || r.bridge || (+t.layer < 0);
+          const sur = (t.bridge && t.bridge !== 'no') || r.tunnel || (+t.layer > 0);
+          const type = sous ? 'Route sous la voie (pont-rail)' : sur ? 'Route sur la voie (pont-route)' : 'Route croisant la voie';
+          out.push({ key: 'osmw:' + h.id, lat: x[0], lon: x[1], type, nom: nom ? type.split(' (')[0] + ' — ' + nom : type, detail: t.maxheight ? 'hauteur max ' + t.maxheight + ' m' : '', sources: ['OSM'], statut: 'probable' });
+          break;
+        }
+        if (crossed) break;
+      }
+      if (crossed || !/^(track|service|unclassified)$/.test(t.highway)) continue;
+      // chemin qui s'approche de la voie : point le plus proche
+      let best = { d: Infinity };
+      for (const p of g) for (const r of rails) { if (!bbHit(bboxOf([p]), r.bb)) continue; const n = nearestOnLine(p, r.g.map(q => [q[0], q[1], NaN])); if (n.d < best.d) best = { d: n.d, p }; }
+      if (best.d <= 15 && !taken(best.p)) {
+        const type = t.highway === 'track' ? 'Chemin jusqu\'à la voie' : 'Voie de service jusqu\'à la voie';
+        const det = [t.access ? 'accès : ' + t.access : '', t.surface ? 'revêtement : ' + t.surface : ''].filter(Boolean).join(' · ');
+        out.push({ key: 'osmw:' + h.id, lat: best.p[0], lon: best.p[1], type, nom: nom ? type.split(' jusqu')[0] + ' — ' + nom : type, detail: det, sources: ['OSM'], statut: 'probable' });
+      }
+    }
+    return out;
   }
 
   function osmToAcces(el) {
@@ -278,11 +332,11 @@ way.r;out geom;`;
     for (const part of parts) {
       const ar = part.map(p => p[0].toFixed(6) + ',' + p[1].toFixed(6)).join(',');
       const j = await overpass(osmQuery(ar, rayon));
-      osm = osm.concat(j.elements.filter(e => e.type === 'node'));
+      osm = osm.concat(j.elements);
     }
     const found = [];
     const seen = new Set();
-    for (const el of osm) { if (seen.has(el.id)) continue; seen.add(el.id); found.push(osmToAcces(el)); }
+    for (const el of osm) { if (el.type !== 'node' || seen.has(el.id)) continue; seen.add(el.id); found.push(osmToAcces(el)); }
     // PN SNCF : vérification / complément
     for (const pn of pns) {
       if (!isFinite(pn.pk) || pn.pk < a - 0.02 || pn.pk > b + 0.02) continue;
@@ -296,6 +350,7 @@ way.r;out geom;`;
         found.push({ key: 'sncfpn:' + (pn.num || pn.pk), lat: pn.lat, lon: pn.lon, type: 'Passage à niveau', nom: label, detail: pn.type || '', sources: ['SNCF'], statut: 'probable', pkOfficiel: pn.pk });
       }
     }
+    for (const f of roadsToAcces(osm, found)) if (!found.some(x => x.key === f.key)) found.push(f);
     for (const f of found) { const r = nearestOnLines([f.lat, f.lon], lines); f.pk = isFinite(f.pkOfficiel) ? f.pkOfficiel : r.pk; f.dVoie = Math.round(r.d); }
     return { acces: found.filter(f => f.dVoie <= rayon + 50), lines: lines.map(l => l.map(p => [p[0], p[1], p[2]])), nomLigne: line.nom, pnCount: pns.length };
   }
@@ -305,8 +360,9 @@ way.r;out geom;`;
     const dLat = marge / 111000, dLon = marge / (111000 * Math.cos(p1[0] * rad));
     const s = Math.min(p1[0], p2[0]) - dLat, n = Math.max(p1[0], p2[0]) + dLat, w = Math.min(p1[1], p2[1]) - dLon, e = Math.max(p1[1], p2[1]) + dLon;
     const j = await overpass(osmQueryBbox(s.toFixed(6), w.toFixed(6), n.toFixed(6), e.toFixed(6)));
-    const ways = j.elements.filter(x => x.type === 'way' && x.geometry).map(x => x.geometry.map(g => [g.lat, g.lon, NaN]));
+    const ways = j.elements.filter(x => x.type === 'way' && x.geometry && x.tags && x.tags.railway).map(x => x.geometry.map(g => [g.lat, g.lon, NaN]));
     const acces = j.elements.filter(x => x.type === 'node').map(osmToAcces);
+    acces.push(...roadsToAcces(j.elements, acces));
     for (const f of acces) { f.pk = NaN; f.dDep = Math.round(dist(p1, [f.lat, f.lon])); }
     acces.sort((x, y) => x.dDep - y.dDep);
     return { acces, lines: ways };

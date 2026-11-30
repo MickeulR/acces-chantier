@@ -1,20 +1,10 @@
-name: Sonde données (diagnostic)
+name: Test sur données réelles
 on: workflow_dispatch
 jobs:
-  sonde:
+  test:
     runs-on: ubuntu-latest
     steps:
-      - name: SNCF catalogue
-        continue-on-error: true
-        run: |
-          for o in 0 100 200 300 400; do curl -s -m 60 "https://ressources.data.sncf.com/api/explore/v2.1/catalog/datasets?limit=100&offset=$o&select=dataset_id,metas.default.title" | jq -r '.results[] | .dataset_id + " | " + (.metas.default.title // "")'; done
-      - name: Champs formes
-        continue-on-error: true
-        run: |
-          curl -s -m 60 "https://ressources.data.sncf.com/api/explore/v2.1/catalog/datasets/formes-des-lignes-du-rfn/records?where=code_ligne%3D%22420000%22&limit=3" | jq -c '.results[] | del(.geo_shape)'
-          curl -s -m 60 "https://ressources.data.sncf.com/api/explore/v2.1/catalog/datasets/lignes-par-type/records?where=code_ligne%3D%22420000%22&limit=3" | jq -c '.results[] | del(.geo_shape)'
-      - name: Recherche acces pres du point (tous jeux geo)
-        continue-on-error: true
-        run: |
-          curl -s -m 60 "https://ressources.data.sncf.com/api/explore/v2.1/catalog/datasets?limit=100&where=search(%22acc%C3%A8s%22)&select=dataset_id" | jq -r '.results[].dataset_id'
-          curl -s -m 60 "https://data.sncf.com/api/explore/v2.1/catalog/datasets?limit=100&where=search(%22acc%C3%A8s%22)&select=dataset_id" | jq -r '.results[].dataset_id'
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node tools/test-reel.js 420000 76 84
