@@ -59,7 +59,7 @@
   <section id="vChantier" class="view" hidden>
     <div id="chInfo" class="chinfo"></div>
     <div id="map" class="map"></div>
-    <div class="legend"><span><i style="background:#e11d48"></i>Zone du chantier</span><span><i style="background:repeating-linear-gradient(90deg,#5b6b88 0 6px,transparent 6px 10px)"></i>Reste de la ligne</span><span><i style="background:#1d8a4b;height:10px;width:10px;border-radius:50%"></i>Confirmé</span><span><i style="background:#d97706;height:10px;width:10px;border-radius:50%"></i>Probable</span></div>
+    <div class="legend"><span><i style="background:#e11d48"></i>Zone du chantier</span><span><i style="background:#111"></i>Reste de la ligne</span><span><i style="background:#1d8a4b;height:10px;width:10px;border-radius:50%"></i>Confirmé</span><span><i style="background:#d97706;height:10px;width:10px;border-radius:50%"></i>Probable</span></div>
     <div class="tools">
       <button id="btnSearch" class="btn">↻ Relancer la recherche</button>
       <button id="btnAddHere" class="btn">+ Accès à ma position</button>
@@ -78,6 +78,7 @@
   <form method="dialog" id="dlgForm">
     <h3 id="dTitle"></h3>
     <p id="dMeta" class="hint"></p>
+    <div id="dMap" class="minimap"></div>
     <div class="grid2">
       <a id="lView" class="btn" target="_blank" rel="noopener">👁 Voir (Maps)</a>
       <a id="lImaj" class="btn" target="_blank" rel="noopener">📷 Imajnet</a>

@@ -18,7 +18,7 @@ self.addEventListener('fetch', e => {
     return;
   }
   // Fonds de carte déjà vus : gardés pour le hors connexion
-  if (url.hostname === 'tile.openstreetmap.org') {
+  if (url.hostname === 'tile.openstreetmap.org' || url.hostname === 'server.arcgisonline.com') {
     e.respondWith(caches.open(TILES).then(async c => {
       const hit = await c.match(e.request);
       if (hit) return hit;

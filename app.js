@@ -89,10 +89,11 @@
   function initMap() {
     if (!map) {
       map = L.map('map', { zoomControl: true });
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+      const plan = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+      L.control.layers({ 'Plan': plan, 'Satellite': satLayer() }, null, { position: 'topleft' }).addTo(map);
       layers = L.layerGroup().addTo(map);
       const Zoom = L.Control.extend({ options: { position: 'topright' }, onAdd() {
-        const b = L.DomUtil.create('button', 'zoom-zone'); b.type = 'button'; b.textContent = '⤢ Zone'; b.title = 'Voir toute la zone du chantier';
+        const b = L.DomUtil.create('button', 'zoom-zone'); b.type = 'button'; b.textContent = '⤢'; b.setAttribute('aria-label', 'Voir toute la zone du chantier'); b.title = 'Voir toute la zone du chantier';
         L.DomEvent.disableClickPropagation(b); b.onclick = () => zoomZone(); return b; } });
       new Zoom().addTo(map);
       map.on('click', e => { if (picking) picking(e.latlng); });
@@ -101,6 +102,7 @@
   }
 
   const color = s => ({ confirme: '#1d8a4b', probable: '#d97706', averifier: '#5b6b88' }[s] || '#5b6b88');
+  const satLayer = () => L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Imagerie © Esri' });
   let zoneBounds = [], keepView = false;
   function zoomZone() { if (zoneBounds.length) map.fitBounds(zoneBounds, { padding: [24, 24] }); else map.setView([46.6, 2.4], 5); }
   function render(keep) {
@@ -111,7 +113,14 @@
     // carte
     layers.clearLayers();
     const bounds = [];
-    for (const l of c.contexte || []) L.polyline(l, { color: '#5b6b88', weight: 3, opacity: .7, dashArray: '6 6' }).addTo(layers);
+    // grisé autour de la zone du chantier
+    const zl = (c.lines || []).flat();
+    if (zl.length) {
+      const lat = zl.map(p => p[0]), lon = zl.map(p => p[1]);
+      const m = 0.004, s = Math.min(...lat) - m, n = Math.max(...lat) + m, w = Math.min(...lon) - m * 1.5, e = Math.max(...lon) + m * 1.5;
+      L.polygon([[[-85, -180], [-85, 180], [85, 180], [85, -180]], [[s, w], [s, e], [n, e], [n, w]]], { stroke: false, fillColor: '#1f2937', fillOpacity: .45, interactive: false }).addTo(layers);
+    }
+    for (const l of c.contexte || []) L.polyline(l, { color: '#111', weight: 3, opacity: .9, interactive: false }).addTo(layers);
     for (const l of c.lines || []) {
       const ll = l.map(p => [p[0], p[1]]);
       L.polyline(ll, { color: '#fff', weight: 10, opacity: .9 }).addTo(layers);
@@ -224,7 +233,7 @@
   };
 
   /* ---------- Fiche accès ---------- */
-  let dlgKey = null, dlgStatut = null;
+  let dlgKey = null, dlgStatut = null, miniMap = null, miniMk = null;
   function openAcces(key) {
     const a = current.acces.find(x => x.key === key); if (!a) return;
     dlgKey = key; dlgStatut = a.statut;
@@ -234,6 +243,9 @@
     $('lView').href = l.view; $('lGo').href = l.go; $('lWaze').href = l.waze; $('lImaj').href = l.imajnet;
     $('dNom').value = a.nom; $('dCom').value = a.commentaire || '';
     paintSeg(); $('dlg').returnValue = ''; $('dlg').showModal();
+    if (!miniMap) { miniMap = L.map('dMap', { zoomControl: false, attributionControl: true }); satLayer().addTo(miniMap); miniMk = L.circleMarker([0, 0], { radius: 9, color: '#fff', weight: 3, fillColor: '#e11d48', fillOpacity: 1 }).addTo(miniMap); }
+    miniMap.invalidateSize(); miniMap.setView([a.lat, a.lon], 18); miniMk.setLatLng([a.lat, a.lon]);
+    setTimeout(() => miniMap.invalidateSize(), 100);
   }
   function paintSeg() { for (const b of $('dStatut').querySelectorAll('button')) b.classList.toggle('on', b.dataset.s === dlgStatut); }
   for (const b of $('dStatut').querySelectorAll('button')) b.onclick = () => { dlgStatut = b.dataset.s; paintSeg(); };

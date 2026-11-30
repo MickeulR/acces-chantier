@@ -7,7 +7,7 @@ const p = await ctx.newPage();
 p.on('console', m => console.log('console:', m.type(), m.text()));
 p.on('pageerror', e => console.log('pageerror:', e.message));
 p.on('requestfailed', r => console.log('requestfailed:', r.url().slice(0, 120), r.failure()?.errorText));
-p.on('response', r => { if (!r.url().includes('tile.')) console.log('resp', r.status(), r.url().slice(0, 110)); });
+p.on('response', r => { if (!r.url().includes('tile.') && !r.url().includes('arcgisonline')) console.log('resp', r.status(), r.url().slice(0, 110)); });
 await p.goto(process.env.SITE || 'https://mickeulr.github.io/acces-chantier/');
 await p.click('#btnNew');
 await p.fill('[name=nom]', 'Test'); await p.fill('[name=ligne]', ligne); await p.fill('[name=pkd]', pkd); await p.fill('[name=pkf]', pkf);
@@ -17,4 +17,5 @@ console.log('newMsg:', await p.textContent('#newMsg'), '| valid:', await p.$eval
 await p.waitForFunction(() => /trouvés|impossible/.test(document.querySelector('#chMsg')?.textContent || ''), null, { timeout: 420000 }).catch(() => console.log('TIMEOUT'));
 console.log('chMsg:', await p.textContent('#chMsg'));
 console.log('cards:', await p.$$eval('#accesList .card', e => e.length));
+if (await p.$('#accesList .card')) { await p.click('#accesList .card'); await p.waitForTimeout(4000); console.log('fiche:', await p.textContent('#dTitle'), '| tuiles satellite chargées:', await p.$$eval('#dMap img.leaflet-tile-loaded', e => e.length)); }
 await b.close();
