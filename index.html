@@ -42,10 +42,10 @@
   <section id="vNew" class="view" hidden>
     <form id="formNew" class="form">
       <label>Nom du chantier<input name="nom" required placeholder="ex : Remplacement pendules Chartres"></label>
-      <label>Code ligne (6 chiffres)<input name="ligne" required inputmode="numeric" pattern="[0-9]{6}" placeholder="ex : 420000"></label>
+      <label>Code ligne (6 chiffres)<input name="ligne" required inputmode="numeric" placeholder="ex : 420000"></label>
       <div class="row2">
-        <label>PK début<input name="pkd" required inputmode="decimal" placeholder="ex : 75+200"></label>
-        <label>PK fin<input name="pkf" required inputmode="decimal" placeholder="ex : 82+500"></label>
+        <label>PK début<input name="pkd" required inputmode="text" autocomplete="off" placeholder="ex : 75+200 ou 75.2"></label>
+        <label>PK fin<input name="pkf" required inputmode="text" autocomplete="off" placeholder="ex : 82+500 ou 82.5"></label>
       </div>
       <label>Distance de recherche autour de la voie
         <select name="rayon"><option value="150">150 m</option><option value="300" selected>300 m</option><option value="600">600 m</option></select>

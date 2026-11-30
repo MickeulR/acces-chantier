@@ -66,7 +66,9 @@
     const pkd = Data.parsePK(f.get('pkd')), pkf = Data.parsePK(f.get('pkf'));
     const msg = $('newMsg'); msg.className = 'msg';
     if (!isFinite(pkd) || !isFinite(pkf)) { msg.className = 'msg err'; msg.textContent = 'PK non compris. Écris par exemple 75+200 ou 75.2'; return; }
-    const c = { id: uid(), nom: f.get('nom').trim(), ligne: f.get('ligne').trim(), pkd, pkf, rayon: +f.get('rayon'), mode: 'pk', acces: [], lines: [], cree: Date.now(), maj: Date.now(), majRecherche: null };
+    const ligne = String(f.get('ligne')).replace(/\D/g, '');
+    if (ligne.length !== 6) { msg.className = 'msg err'; msg.textContent = 'Le code ligne doit faire 6 chiffres (ex : 420000).'; return; }
+    const c = { id: uid(), nom: f.get('nom').trim(), ligne, pkd, pkf, rayon: +f.get('rayon'), mode: 'pk', acces: [], lines: [], cree: Date.now(), maj: Date.now(), majRecherche: null };
     await DB.put('chantiers', c);
     e.target.reset();
     await openChantier(c.id, true);

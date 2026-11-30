@@ -235,7 +235,7 @@ const Data = (() => {
   const HW = '^(track|service|unclassified|residential|tertiary|secondary|primary|living_street)$';
   function osmQuery(around, rayon) {
     return `[out:json][timeout:120];
-way["railway"~"^(rail|light_rail|narrow_gauge)$"](around:${rayon},${around})->.r;
+way["railway"~"^(rail|light_rail|narrow_gauge)$"](around:${Math.min(rayon, 120)},${around})->.r;
 (
   node["railway"~"^(level_crossing|crossing|hirail_access)$"](around:${rayon},${around});
   node["railway"~"access"](around:${rayon},${around});
@@ -341,10 +341,20 @@ way["highway"~"${HW}"](around.r:15)->.h;
       throw new Error(`Les PK ${fmtPK(a)} à ${fmtPK(b)} ne sont pas sur la ligne ${ligne} (PK connus : ${fmtPK(lo)} à ${fmtPK(hi)}).`);
     }
     onStep('Recherche des accès dans OpenStreetMap…');
+    // découpage en tronçons d'environ 3 km : requêtes légères, serveurs moins saturés
+    const chunks = [];
+    for (const l of lines) {
+      let cur = [l[0]], len = 0;
+      for (let i = 1; i < l.length; i++) {
+        len += dist(l[i - 1], l[i]); cur.push(l[i]);
+        if (len >= 3000) { chunks.push(cur); cur = [l[i]]; len = 0; }
+      }
+      if (cur.length >= 2) chunks.push(cur);
+    }
     let osm = [];
-    // une requête par morceau de tracé si plusieurs morceaux (Overpass veut une seule polyligne)
-    const parts = sample(lines);
-    for (const part of parts) {
+    for (let k = 0; k < chunks.length; k++) {
+      onStep(`Recherche des accès dans OpenStreetMap… (${k + 1}/${chunks.length})`);
+      const part = sample([chunks[k]], 60)[0];
       const ar = part.map(p => p[0].toFixed(6) + ',' + p[1].toFixed(6)).join(',');
       const j = await overpass(osmQuery(ar, rayon));
       osm = osm.concat(j.elements);
