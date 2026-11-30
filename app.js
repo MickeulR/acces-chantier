@@ -109,13 +109,17 @@
   let zoneBounds = [], keepView = false;
   const filtrePK = c => { const a = isFinite(c.fpkd) ? c.fpkd : c.pkd, b = isFinite(c.fpkf) ? c.fpkf : c.pkf; return [Math.min(a, b), Math.max(a, b)]; };
   // découpe une ligne [[lat,lon,pk]] en morceaux dans / hors du filtre
-  function splitPK(l, fa, fb) {
+  function splitPK(l, cuts, cls) {
     const parts = []; let cur = null;
-    const push = (p, inn) => { if (!cur || cur.inn !== inn) { const prev = cur && cur.pts[cur.pts.length - 1]; cur = { inn, pts: prev ? [prev] : [] }; parts.push(cur); } cur.pts.push(p); };
+    const add = (p, k) => { if (!cur || cur.k !== k) { const prev = cur && cur.pts[cur.pts.length - 1]; cur = { k, pts: prev ? [prev] : [] }; parts.push(cur); } cur.pts.push(p); };
     for (let i = 0; i < l.length; i++) {
       const p = l[i];
-      if (i > 0) { const q = l[i - 1]; for (const cut of (q[2] < p[2] ? [fa, fb] : [fb, fa])) if ((q[2] - cut) * (p[2] - cut) < 0) { const t = (cut - q[2]) / (p[2] - q[2]); const x = [q[0] + (p[0] - q[0]) * t, q[1] + (p[1] - q[1]) * t, cut]; push(x, cur.inn); cur = { inn: !cur.inn, pts: [x] }; parts.push(cur); } }
-      push(p, p[2] >= fa && p[2] <= fb);
+      if (i > 0) {
+        const q = l[i - 1];
+        const cs = cuts.filter(x => (q[2] - x) * (p[2] - x) < 0).sort((x, y) => q[2] < p[2] ? x - y : y - x);
+        for (const x0 of cs) { const t = (x0 - q[2]) / (p[2] - q[2]); const x = [q[0] + (p[0] - q[0]) * t, q[1] + (p[1] - q[1]) * t, x0]; const mid = q[2] < p[2] ? x0 + 1e-6 : x0 - 1e-6; add(x, cur.k); add(x, cls(mid)); }
+      }
+      add(p, cls(p[2]));
     }
     return parts.filter(x => x.pts.length >= 2);
   }
@@ -149,15 +153,28 @@
     // carte
     layers.clearLayers();
     const bounds = [];
-    for (const l of c.contexte || []) L.polyline(l, { color: '#111', weight: 3, opacity: .9, interactive: false }).addTo(layers);
-    for (const l of c.lines || []) {
-      for (const part of c.mode === 'carte' ? [{ inn: true, pts: l }] : splitPK(l, fa, fb)) {
+    const [ca, cb] = [Math.min(c.pkd, c.pkf), Math.max(c.pkd, c.pkf)];
+    const cls = pk => pk >= fa && pk <= fb ? 'f' : pk >= ca && pk <= cb ? 'c' : 'x';
+    const STY = { f: { color: '#e11d48', weight: 5 }, c: { color: '#9aa3b2', weight: 5 }, x: { color: '#111', weight: 3 } };
+    const drawSplit = (pts, halo) => {
+      for (const part of c.mode === 'carte' ? [{ k: 'f', pts }] : splitPK(pts, [fa, fb, ca, cb], cls)) {
         const ll = part.pts.map(p => [p[0], p[1]]);
-        if (part.inn) { L.polyline(ll, { color: '#fff', weight: 10, opacity: .9, interactive: false }).addTo(layers); L.polyline(ll, { color: '#e11d48', weight: 6, interactive: false }).addTo(layers); bounds.push(...ll); }
-        else L.polyline(ll, { color: '#9aa3b2', weight: 6, opacity: .95, interactive: false }).addTo(layers);
+        if (halo && part.k === 'f') L.polyline(ll, { color: '#fff', weight: STY.f.weight + 4, opacity: .9, interactive: false }).addTo(layers);
+        L.polyline(ll, { ...STY[part.k], opacity: 1, interactive: false }).addTo(layers);
+        if (part.k === 'f') bounds.push(...ll);
       }
-    }
+    };
+    const hasVoies = c.voies && c.voies.length;
+    for (const l of c.contexte || []) if (l[0] && l[0].length > 2) drawSplit(l.filter(p => !hasVoies || cls(p[2]) === 'x'), false); else L.polyline(l, { color: '#111', weight: 3, interactive: false }).addTo(layers);
+    if (hasVoies) for (const v of c.voies) drawSplit(v.pts, true);
+    else for (const l of c.lines || []) drawSplit(l, true);
     if (c.mode !== 'carte' && c.lines?.length) {
+      // bornes kilométriques
+      const span = cb - ca, step = span > 40 ? 5 : span > 15 ? 2 : 1;
+      for (let k = Math.ceil(ca / step) * step; k <= cb; k += step) {
+        if (Math.abs(k - fa) < step / 4 || Math.abs(k - fb) < step / 4) continue;
+        const p = pointAtPK(c.lines, k); if (p) L.marker(p, { icon: L.divIcon({ className: 'pk-km', html: String(k), iconSize: null }), interactive: false }).addTo(layers);
+      }
       for (const pk of [fa, fb]) { const p = pointAtPK(c.lines, pk); if (p) L.marker(p, { icon: L.divIcon({ className: 'pk-label', html: 'PK ' + Data.fmtPK(pk), iconSize: null }), interactive: false }).addTo(layers); }
     }
     // filtres
@@ -165,8 +182,8 @@
     const base = c.acces.filter(inF);
     const okS = a => filter === 'tous' || a.statut === filter, okT = a => fType === 'tous' || cat(a) === fType, okR = a => fSrc === 'tous' || a.sources.includes(fSrc);
     const chips = (id, cur, vals, label, count, set) => {
-      $(id).innerHTML = ['tous', ...vals].map(k => `<button data-v="${esc(k)}" class="${cur === k ? 'on' : ''}">${k === 'tous' ? 'Tous' : esc(label(k))} (${count(k)})</button>`).join('');
-      for (const b of $(id).querySelectorAll('button')) b.onclick = () => { set(b.dataset.v); render(true); };
+      $(id).innerHTML = ['tous', ...vals].map(k => `<option value="${esc(k)}"${cur === k ? ' selected' : ''}>${k === 'tous' ? 'Tous' : esc(label(k))} (${count(k)})</option>`).join('');
+      $(id).onchange = () => { set($(id).value); render(true); };
     };
     chips('filters', filter, Object.keys(STATUT), k => STATUT[k], k => base.filter(a => (k === 'tous' || a.statut === k) && okT(a) && okR(a)).length, v => filter = v);
     chips('filtersType', fType, ['PN', 'Chemin', 'Pont / route', 'Autre'], k => k, k => base.filter(a => (k === 'tous' || cat(a) === k) && okS(a) && okR(a)).length, v => fType = v);
@@ -185,7 +202,7 @@
     $('accesList').innerHTML = list.length ? list.map(a => `<div class="card ${a.statut}" data-k="${esc(a.key)}">
       <div class="t"><span>${esc(a.nom)}</span><span class="pk">${isFinite(a.pk) ? (a.pkOfficiel !== undefined && isFinite(a.pkOfficiel) ? 'PK ' : 'PK ≈ ') + Data.fmtPK(a.pk) : ''}</span></div>
       <div class="s"><span class="badge ${a.statut}">${STATUT[a.statut]}</span>${a.sources.map(s => `<span class="badge src">${esc(s)}</span>`).join('')} ${esc(a.type)}${a.detail ? ' · ' + esc(a.detail) : ''}</div>
-      ${a.commentaire ? `<div class="s">💬 ${esc(a.commentaire)}</div>` : ''}</div>`).join('')
+      ${a.portail || a.commentaire ? `<div class="s">${a.portail ? '<span class="badge gate">Portail</span>' : ''}${a.commentaire ? '💬 ' + esc(a.commentaire) : ''}</div>` : ''}</div>`).join('')
       : `<div class="empty">${c.majRecherche ? 'Aucun accès dans ce filtre.' : 'Pas encore de recherche.'}</div>`;
     for (const el of $('accesList').querySelectorAll('.card')) el.onclick = () => openAcces(el.dataset.k);
   }
@@ -221,7 +238,7 @@
         if (m) { if (m.statut !== 'confirme') { m.statut = 'confirme'; m.commentaire = m.commentaire || r.commentaire; } }
         else merged.push({ ...r, pk: near.pk, sources: [...new Set([...(r.sources || []), 'Référentiel'])] });
       }
-      c.acces = merged; c.lines = res.lines; c.contexte = res.contexte || []; c.nomLigne = res.nomLigne || c.nomLigne; c.majRecherche = Date.now();
+      c.acces = merged; c.lines = res.lines; c.contexte = res.contexte || []; c.voies = res.voies || []; c.nomLigne = res.nomLigne || c.nomLigne; c.majRecherche = Date.now();
       await save(); render();
       msg.textContent = `${res.acces.length} accès trouvés (${added} nouveaux). Ce sont des accès probables, à vérifier.` + (res.pnCount === 0 && c.mode !== 'carte' ? '\n(Aucun passage à niveau SNCF trouvé pour cette ligne : PK estimés d\'après le tracé.)' : '');
     } catch (e) {
@@ -279,7 +296,7 @@
     $('dMeta').textContent = [a.type, isFinite(a.pk) ? 'PK ' + (isFinite(a.pkOfficiel) ? '' : '≈ ') + Data.fmtPK(a.pk) : '', 'Source : ' + a.sources.join(', '), a.detail, a.lat.toFixed(6) + ', ' + a.lon.toFixed(6)].filter(Boolean).join(' · ');
     const l = Data.links(a.lat.toFixed(6), a.lon.toFixed(6));
     $('lView').href = l.view; $('lGo').href = l.go; $('lWaze').href = l.waze; $('lImaj').href = l.imajnet;
-    $('dNom').value = a.nom; $('dCom').value = a.commentaire || '';
+    $('dNom').value = a.nom; $('dCom').value = a.commentaire || ''; $('dPortail').checked = !!a.portail;
     paintSeg(); $('dlg').returnValue = ''; $('dlg').showModal();
     if (!miniMap) { miniMap = L.map('dMap', { zoomControl: false, attributionControl: true }); satLayer().addTo(miniMap); miniMk = L.circleMarker([0, 0], { radius: 9, color: '#fff', weight: 3, fillColor: '#e11d48', fillOpacity: 1 }).addTo(miniMap); }
     miniMap.invalidateSize(); miniMap.setView([a.lat, a.lon], 18); miniMk.setLatLng([a.lat, a.lon]);
@@ -290,9 +307,9 @@
   $('dlg').addEventListener('close', async () => {
     if ($('dlg').returnValue !== 'save') return;
     const a = current.acces.find(x => x.key === dlgKey); if (!a) return;
-    a.nom = $('dNom').value.trim() || a.nom; a.commentaire = $('dCom').value.trim();
+    a.nom = $('dNom').value.trim() || a.nom; a.commentaire = $('dCom').value.trim(); a.portail = $('dPortail').checked;
     const was = a.statut; a.statut = dlgStatut; a.modifie = true; a.majLe = Date.now();
-    if (a.statut === 'confirme') await DB.put('referentiel', { key: a.key, lat: a.lat, lon: a.lon, nom: a.nom, type: a.type, commentaire: a.commentaire, pk: a.pk, sources: a.sources, statut: 'confirme', ligne: current.ligne, confirmeLe: Date.now() });
+    if (a.statut === 'confirme') await DB.put('referentiel', { key: a.key, lat: a.lat, lon: a.lon, nom: a.nom, type: a.type, commentaire: a.commentaire, portail: a.portail, pk: a.pk, sources: a.sources, statut: 'confirme', ligne: current.ligne, confirmeLe: Date.now() });
     else if (was === 'confirme') await DB.del('referentiel', a.key);
     await save(); render(true); toast('Enregistré');
   });
@@ -305,10 +322,10 @@
   $('btnCsv').onclick = () => {
     const c = current, sep = ';';
     const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-    const rows = [['Nom', 'Type', 'PK', 'Statut', 'Sources', 'Commentaire', 'Latitude', 'Longitude', 'Google Maps', 'Itinéraire Maps', 'Waze', 'Imajnet']];
+    const rows = [['Nom', 'Type', 'PK', 'Statut', 'Sources', 'Portail', 'Commentaire', 'Latitude', 'Longitude', 'Google Maps', 'Itinéraire Maps', 'Waze', 'Imajnet']];
     for (const a of c.acces.slice().sort((x, y) => (x.pk || 0) - (y.pk || 0))) {
       const l = Data.links(a.lat.toFixed(6), a.lon.toFixed(6));
-      rows.push([a.nom, a.type, isFinite(a.pk) ? Data.fmtPK(a.pk) : '', STATUT[a.statut], a.sources.join(', '), a.commentaire || '', a.lat.toFixed(6).replace('.', ','), a.lon.toFixed(6).replace('.', ','), l.view, l.go, l.waze, l.imajnet]);
+      rows.push([a.nom, a.type, isFinite(a.pk) ? Data.fmtPK(a.pk) : '', STATUT[a.statut], a.sources.join(', '), a.portail ? 'oui' : 'non', a.commentaire || '', a.lat.toFixed(6).replace('.', ','), a.lon.toFixed(6).replace('.', ','), l.view, l.go, l.waze, l.imajnet]);
     }
     download(c.nom.replace(/[^\w\- ]+/g, '_') + '.csv', '﻿' + rows.map(r => r.map(q).join(sep)).join('\r\n'), 'text/csv;charset=utf-8');
   };
@@ -318,7 +335,30 @@
     b.dataset.armed = '';
     await DB.del('chantiers', current.id); toast('Chantier supprimé'); home();
   };
-  $('title').onclick = () => { if (current) $('dlgCh').showModal(); };
+  $('title').onclick = () => { if (!current) return; $('editCh').hidden = true; $('btnEditCh').hidden = false; $('dlgCh').showModal(); };
+  $('btnEditCh').onclick = () => {
+    const c = current, f = $('editCh');
+    f.nom.value = c.nom; f.ligne.value = c.ligne || ''; f.pkd.value = c.mode === 'carte' ? '' : Data.fmtPK(c.pkd); f.pkf.value = c.mode === 'carte' ? '' : Data.fmtPK(c.pkf); f.rayon.value = String(c.rayon || 300);
+    for (const el of f.querySelectorAll('.pkonly')) el.hidden = c.mode === 'carte';
+    f.hidden = false; $('btnEditCh').hidden = true; $('editMsg').textContent = '';
+  };
+  $('editCh').onsubmit = async e => {
+    e.preventDefault();
+    const c = current, f = e.target, m = $('editMsg');
+    const nom = f.nom.value.trim(); if (!nom) { m.textContent = 'Donne un nom au chantier.'; return; }
+    let geo = +f.rayon.value !== (c.rayon || 300);
+    if (c.mode !== 'carte') {
+      const ligne = f.ligne.value.replace(/\D/g, ''), pkd = Data.parsePK(f.pkd.value), pkf = Data.parsePK(f.pkf.value);
+      if (ligne.length !== 6) { m.textContent = 'Le code ligne doit faire 6 chiffres.'; return; }
+      if (!isFinite(pkd) || !isFinite(pkf)) { m.textContent = 'PK non compris (ex : 75+200).'; return; }
+      if (ligne !== c.ligne || pkd !== c.pkd || pkf !== c.pkf) geo = true;
+      c.ligne = ligne; c.pkd = pkd; c.pkf = pkf;
+    }
+    c.nom = nom; c.rayon = +f.rayon.value;
+    if (geo) { c.lines = []; c.contexte = []; c.voies = []; c.majRecherche = null; delete c.fpkd; delete c.fpkf; }
+    await save(); $('dlgCh').close(); toast(geo ? 'Chantier modifié : nouvelle recherche…' : 'Chantier modifié');
+    openChantier(c.id, true);
+  };
   $('btnExpCh').onclick = () => {
     const data = { app: 'acces-chantier', version: 1, date: new Date().toISOString(), chantiers: [current], referentiel: [] };
     download('chantier-' + current.nom.replace(/[^\w\- ]+/g, '_') + '.json', JSON.stringify(data), 'application/json');

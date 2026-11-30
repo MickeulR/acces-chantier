@@ -136,6 +136,28 @@ const Data = (() => {
     return { troncons, nom: troncons[0].nom, source: used };
   }
 
+  /* Toutes les voies de la ligne (fichier des voies SNCF), gardées autour de la zone, avec PK estimé */
+  async function getVoies(ligne, ref, lo, hi) {
+    const recs = await sncfRecords('fichier-de-formes-des-voies-du-reseau-ferre-national', ligne);
+    const all = ref.flat(); if (!all.length) return [];
+    const pad = 0.01, S = Math.min(...all.map(p => p[0])) - pad, N = Math.max(...all.map(p => p[0])) + pad, W = Math.min(...all.map(p => p[1])) - pad, E = Math.max(...all.map(p => p[1])) + pad;
+    const out = [];
+    for (const r of recs) {
+      const parts = readGeom(r); if (!parts) continue;
+      for (const part of parts) {
+        let cur = [];
+        for (const p of part) {
+          let keep = false, pk = NaN;
+          if (p[0] >= S && p[0] <= N && p[1] >= W && p[1] <= E) { const n = nearestOnLines(p, ref); if (n.d < 150 && n.pk >= lo && n.pk <= hi) { keep = true; pk = n.pk; } }
+          if (keep) cur.push([+p[0].toFixed(5), +p[1].toFixed(5), +pk.toFixed(4)]);
+          else if (cur.length) { if (cur.length > 1) out.push({ nom: r.nom_voie || '', type: r.type_voie || '', pts: cur }); cur = []; }
+        }
+        if (cur.length > 1) out.push({ nom: r.nom_voie || '', type: r.type_voie || '', pts: cur });
+      }
+    }
+    return out;
+  }
+
   async function getPN(ligne) {
     try {
       const recs = await sncfRecords(PN_DATASET, ligne);
@@ -345,6 +367,8 @@ way["highway"~"${HW}"](around.r:15)->.h;
       const lo = Math.min(...line.troncons.map(t => Math.min(t.pkd, t.pkf))), hi = Math.max(...line.troncons.map(t => Math.max(t.pkd, t.pkf)));
       throw new Error(`Les PK ${fmtPK(a)} à ${fmtPK(b)} ne sont pas sur la ligne ${ligne} (PK connus : ${fmtPK(lo)} à ${fmtPK(hi)}).`);
     }
+    const ctx = sample(corridor(line, pns, a - 15, b + 15), 800);
+    const voiesP = getVoies(ligne, ctx.concat(lines), a - 3, b + 3).catch(() => []);
     onStep('Recherche des accès dans OpenStreetMap…');
     // découpage en tronçons d'environ 3 km : requêtes légères, serveurs moins saturés
     const chunks = [];
@@ -387,8 +411,9 @@ way["highway"~"${HW}"](around.r:15)->.h;
     const nomOSM = (osm.find(e => e.tags && e.tags.railway && e.tags.name && e.tags.ref === String(ligne)) || osm.find(e => e.tags && e.tags.railway === 'rail' && e.tags.name) || {}).tags?.name;
     for (const f of found) { const r = nearestOnLines([f.lat, f.lon], lines); f.pk = isFinite(f.pkOfficiel) ? f.pkOfficiel : r.pk; f.dVoie = Math.round(r.d); }
     // tracé de la ligne autour du chantier (15 km de chaque côté), allégé
-    const contexte = sample(corridor(line, pns, a - 15, b + 15), 800).map(l => l.map(p => [+p[0].toFixed(5), +p[1].toFixed(5)]));
-    return { acces: found.filter(f => f.dVoie <= rayon + 50), lines: lines.map(l => l.map(p => [p[0], p[1], p[2]])), contexte, nomLigne: nomOSM || line.nom, pnCount: pns.length };
+    const contexte = ctx.map(l => l.map(p => [+p[0].toFixed(5), +p[1].toFixed(5), +p[2].toFixed(4)]));
+    const voies = await voiesP;
+    return { acces: found.filter(f => f.dVoie <= rayon + 50), lines: lines.map(l => l.map(p => [p[0], p[1], p[2]])), contexte, voies, nomLigne: nomOSM || line.nom, pnCount: pns.length };
   }
 
   /* Recherche de secours : zone dessinée sur la carte (2 points) */

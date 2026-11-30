@@ -70,3 +70,9 @@ dialog form{display:grid;gap:12px}
 .fgroup{display:grid;grid-template-columns:58px 1fr;align-items:center;gap:6px}
 .fgroup>span{font-size:13px;font-weight:700;color:#4a5568}
 .fgroup .filters{margin:4px 0}
+.selfilters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:6px 0 10px}
+.selfilters label{font-size:13px}.selfilters select{padding:9px 6px;font-size:15px}
+.check{display:flex;align-items:center;gap:10px;font-size:16px}.check input{width:24px;height:24px}
+.badge.gate{background:#14213d;color:#fff}
+.pk-km{background:#fff;color:#14213d;border:1px solid #14213d;font:700 11px system-ui,sans-serif;padding:1px 5px;border-radius:5px;white-space:nowrap;width:auto!important;height:auto!important}
+#dlgCh{display:block}#dlgCh:not([open]){display:none}

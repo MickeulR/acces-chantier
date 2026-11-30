@@ -73,9 +73,11 @@
       <button id="btnAddMap" class="btn">+ Accès sur la carte</button>
     </div>
     <p id="chMsg" class="msg"></p>
-    <div class="fgroup"><span>Statut</span><div class="filters" id="filters"></div></div>
-    <div class="fgroup"><span>Type</span><div class="filters" id="filtersType"></div></div>
-    <div class="fgroup"><span>Source</span><div class="filters" id="filtersSrc"></div></div>
+    <div class="selfilters">
+      <label>Statut<select id="filters"></select></label>
+      <label>Type<select id="filtersType"></select></label>
+      <label>Source<select id="filtersSrc"></select></label>
+    </div>
     <div id="accesList" class="list"></div>
   </section>
 </main>
@@ -93,6 +95,7 @@
       <a id="lWaze" class="btn primary" target="_blank" rel="noopener">🚗 Y aller (Waze)</a>
     </div>
     <label>Nom<input id="dNom"></label>
+    <label class="check"><input type="checkbox" id="dPortail"> Portail présent</label>
     <label>Commentaire (clé, portail, stationnement…)<textarea id="dCom" rows="3"></textarea></label>
     <div class="seg" id="dStatut">
       <button type="button" data-s="confirme">Confirmé</button>
@@ -110,6 +113,19 @@
 <!-- Données du chantier -->
 <dialog id="dlgCh">
   <form method="dialog" class="form">
+    <h3>Chantier</h3>
+    <button type="button" id="btnEditCh" class="btn">Modifier le nom, les PK, la distance</button>
+  </form>
+  <form id="editCh" class="form" hidden>
+    <label>Nom du chantier<input name="nom" required></label>
+    <label class="pkonly">Code ligne<input name="ligne" inputmode="numeric"></label>
+    <div class="row2 pkonly"><label>PK début<input name="pkd" autocomplete="off"></label><label>PK fin<input name="pkf" autocomplete="off"></label></div>
+    <label>Distance de recherche autour de la voie<select name="rayon"><option value="150">150 m</option><option value="300">300 m</option><option value="600">600 m</option></select></label>
+    <p class="hint">Si tu changes la ligne, les PK ou la distance, la recherche est relancée. Tes accès confirmés, à vérifier ou modifiés sont gardés.</p>
+    <p id="editMsg" class="msg err"></p>
+    <button class="btn primary">Enregistrer les modifications</button>
+  </form>
+  <form method="dialog" class="form" style="margin-top:14px">
     <h3>Données du chantier</h3>
     <p class="hint">Exporter pour Excel, ou garder / partager un fichier de ce chantier. Importer un fichier ajoute ses chantiers et accès confirmés à l'appli.</p>
     <button type="button" id="btnCsv" class="btn">Exporter en Excel (CSV)</button>

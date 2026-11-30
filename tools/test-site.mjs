@@ -16,6 +16,7 @@ await p.waitForTimeout(3000);
 console.log('newMsg:', await p.textContent('#newMsg'), '| valid:', await p.$eval('#formNew', f => f.checkValidity()));
 await p.waitForFunction(() => /trouvés|impossible/.test(document.querySelector('#chMsg')?.textContent || ''), null, { timeout: 420000 }).catch(() => console.log('TIMEOUT'));
 console.log('chMsg:', await p.textContent('#chMsg'));
+console.log('paths:', await p.$$eval('#map path', e => e.length), 'km:', await p.$$eval('.pk-km', e => e.map(x => x.textContent).join(',')));
 console.log('cards:', await p.$$eval('#accesList .card', e => e.length));
 if (await p.$('#accesList .card')) { await p.click('#accesList .card'); await p.waitForTimeout(4000); console.log('fiche:', await p.textContent('#dTitle'), '| tuiles satellite chargées:', await p.$$eval('#dMap img.leaflet-tile-loaded', e => e.length)); }
 await b.close();
