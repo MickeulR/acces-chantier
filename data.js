@@ -350,6 +350,17 @@ way["highway"~"${HW}"](around.r:40)->.h;
     return out;
   }
 
+  // allège : un sentier / une route longeant la voie à moins de 60 m d'un meilleur accès est retiré
+  function thin(list) {
+    const pr = t => /Passage à niveau/.test(t) ? 0 : /^Route (sous|sur|croisant)/.test(t) ? 1 : /^Sentier/.test(t) ? 3 : /^Route longeant/.test(t) ? 4 : 2;
+    const keep = [];
+    for (const a of list.slice().sort((x, y) => pr(x.type) - pr(y.type))) {
+      if (pr(a.type) >= 3 && keep.some(k => dist([k.lat, k.lon], [a.lat, a.lon]) < 60)) continue;
+      keep.push(a);
+    }
+    return keep;
+  }
+
   function osmToAcces(el) {
     const t = el.tags || {};
     const type = TYPE_LABEL(t);
@@ -410,13 +421,22 @@ way["highway"~"${HW}"](around.r:40)->.h;
       }
     }
     for (const f of roadsToAcces(osm, found)) if (!found.some(x => x.key === f.key)) found.push(f);
-    const uniq = dedupe(found);
+    const uniq = thin(dedupe(found));
     found.length = 0; found.push(...uniq);
     const nomOSM = (osm.find(e => e.tags && e.tags.railway && e.tags.name && e.tags.ref === String(ligne)) || osm.find(e => e.tags && e.tags.railway === 'rail' && e.tags.name) || {}).tags?.name;
     for (const f of found) { const r = nearestOnLines([f.lat, f.lon], lines); f.pk = isFinite(f.pkOfficiel) ? f.pkOfficiel : r.pk; f.dVoie = Math.round(r.d); }
     // tracé de la ligne autour du chantier (15 km de chaque côté), allégé
     const contexte = ctx.map(l => l.map(p => [+p[0].toFixed(5), +p[1].toFixed(5), +p[2].toFixed(4)]));
-    const voies = await voiesP;
+    // voies dessinées : celles d'OpenStreetMap (superposées au fond de carte), sinon fichier SNCF
+    const refL = ctx.concat(lines), seenW = new Set(), voiesOSM = [];
+    for (const e of osm) {
+      if (e.type !== 'way' || !e.geometry || !e.tags || !e.tags.railway || seenW.has(e.id)) continue;
+      seenW.add(e.id);
+      const t = e.tags; if (t.ref && t.ref !== String(ligne) && !(t['ref:FR:SNCF_Reseau'] || '').startsWith(String(ligne))) continue;
+      const pts = e.geometry.map(g => { const n = nearestOnLines([g.lat, g.lon], refL); return [+g.lat.toFixed(6), +g.lon.toFixed(6), +n.pk.toFixed(4)]; }).filter(p => isFinite(p[2]));
+      if (pts.length > 1) voiesOSM.push({ nom: (t['ref:FR:SNCF_Reseau'] || '').split(',')[2] || '', type: t.service || 'voie', pts });
+    }
+    const voies = voiesOSM.length ? voiesOSM : await voiesP;
     return { acces: found.filter(f => f.dVoie <= rayon + 50), lines: lines.map(l => l.map(p => [p[0], p[1], p[2]])), contexte, voies, nomLigne: nomOSM || line.nom, pnCount: pns.length };
   }
 
