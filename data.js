@@ -262,7 +262,7 @@ const Data = (() => {
   const HW = '^(track|service|unclassified|residential|tertiary|secondary|primary|living_street|path|footway|bridleway)$';
   function osmQuery(around, rayon) {
     return `[out:json][timeout:45];
-way["railway"~"^(rail|light_rail|narrow_gauge)$"](around:${Math.min(rayon, 120)},${around})->.r;
+way["railway"~"^(rail|light_rail|narrow_gauge)$"](around:60,${around})->.r;
 (
   node["railway"~"^(level_crossing|crossing|hirail_access)$"](around:${rayon},${around});
   node["railway"~"access"](around:${rayon},${around});
