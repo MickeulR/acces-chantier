@@ -1,0 +1,20 @@
+// Ouvre le vrai site comme un téléphone et lance une recherche
+import { chromium, devices } from 'playwright';
+const [ligne, pkd, pkf] = process.argv.slice(2);
+const b = await chromium.launch();
+const ctx = await b.newContext({ ...devices['Pixel 7'] });
+const p = await ctx.newPage();
+p.on('console', m => console.log('console:', m.type(), m.text()));
+p.on('pageerror', e => console.log('pageerror:', e.message));
+p.on('requestfailed', r => console.log('requestfailed:', r.url().slice(0, 120), r.failure()?.errorText));
+p.on('response', r => { if (!r.url().includes('tile.')) console.log('resp', r.status(), r.url().slice(0, 110)); });
+await p.goto(process.env.SITE || 'https://mickeulr.github.io/acces-chantier/');
+await p.click('#btnNew');
+await p.fill('[name=nom]', 'Test'); await p.fill('[name=ligne]', ligne); await p.fill('[name=pkd]', pkd); await p.fill('[name=pkf]', pkf);
+await p.click('#formNew button[type=submit]');
+await p.waitForTimeout(3000);
+console.log('newMsg:', await p.textContent('#newMsg'), '| valid:', await p.$eval('#formNew', f => f.checkValidity()));
+await p.waitForFunction(() => /trouvés|impossible/.test(document.querySelector('#chMsg')?.textContent || ''), null, { timeout: 150000 }).catch(() => console.log('TIMEOUT'));
+console.log('chMsg:', await p.textContent('#chMsg'));
+console.log('cards:', await p.$$eval('#accesList .card', e => e.length));
+await b.close();

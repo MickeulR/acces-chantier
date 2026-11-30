@@ -1,0 +1,16 @@
+name: Test du site en ligne
+on:
+  workflow_dispatch:
+    inputs:
+      ligne: { default: '420000' }
+      pkd: { default: '69' }
+      pkf: { default: '86' }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm i playwright@1 && npx playwright install --with-deps chromium
+      - run: node tools/test-site.mjs "${{ inputs.ligne }}" "${{ inputs.pkd }}" "${{ inputs.pkf }}"
