@@ -380,7 +380,9 @@ way["highway"~"${HW}"](around.r:15)->.h;
     found.length = 0; found.push(...uniq);
     const nomOSM = (osm.find(e => e.tags && e.tags.railway && e.tags.name && e.tags.ref === String(ligne)) || osm.find(e => e.tags && e.tags.railway === 'rail' && e.tags.name) || {}).tags?.name;
     for (const f of found) { const r = nearestOnLines([f.lat, f.lon], lines); f.pk = isFinite(f.pkOfficiel) ? f.pkOfficiel : r.pk; f.dVoie = Math.round(r.d); }
-    return { acces: found.filter(f => f.dVoie <= rayon + 50), lines: lines.map(l => l.map(p => [p[0], p[1], p[2]])), nomLigne: nomOSM || line.nom, pnCount: pns.length };
+    // tracé de la ligne autour du chantier (15 km de chaque côté), allégé
+    const contexte = sample(corridor(line, pns, a - 15, b + 15), 800).map(l => l.map(p => [+p[0].toFixed(5), +p[1].toFixed(5)]));
+    return { acces: found.filter(f => f.dVoie <= rayon + 50), lines: lines.map(l => l.map(p => [p[0], p[1], p[2]])), contexte, nomLigne: nomOSM || line.nom, pnCount: pns.length };
   }
 
   /* Recherche de secours : zone dessinée sur la carte (2 points) */

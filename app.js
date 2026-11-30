@@ -90,29 +90,47 @@
       map = L.map('map', { zoomControl: true });
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
       layers = L.layerGroup().addTo(map);
+      const Zoom = L.Control.extend({ options: { position: 'topright' }, onAdd() {
+        const b = L.DomUtil.create('button', 'zoom-zone'); b.type = 'button'; b.textContent = '⤢ Zone'; b.title = 'Voir toute la zone du chantier';
+        L.DomEvent.disableClickPropagation(b); b.onclick = () => zoomZone(); return b; } });
+      new Zoom().addTo(map);
       map.on('click', e => { if (picking) picking(e.latlng); });
     }
     setTimeout(() => map.invalidateSize(), 50);
   }
 
   const color = s => ({ confirme: '#1d8a4b', probable: '#d97706', averifier: '#5b6b88' }[s] || '#5b6b88');
-  function render() {
+  let zoneBounds = [], keepView = false;
+  function zoomZone() { if (zoneBounds.length) map.fitBounds(zoneBounds, { padding: [24, 24] }); else map.setView([46.6, 2.4], 5); }
+  function render(keep) {
+    keepView = !!keep;
     const c = current; if (!c) return;
     $('chInfo').innerHTML = (c.mode === 'carte' ? 'Zone définie sur la carte' : `Ligne <b>${esc(c.ligne)}</b>${c.nomLigne ? ' (' + esc(c.nomLigne) + ')' : ''} · PK <b>${Data.fmtPK(c.pkd)}</b> → <b>${Data.fmtPK(c.pkf)}</b>`) +
       `<br><span class="hint">Dernière recherche : ${fmtDate(c.majRecherche)}${navigator.onLine ? '' : ' · hors connexion : données enregistrées affichées'}</span>`;
     // carte
     layers.clearLayers();
     const bounds = [];
-    for (const l of c.lines || []) { const ll = l.map(p => [p[0], p[1]]); L.polyline(ll, { color: '#14213d', weight: 5, opacity: .6 }).addTo(layers); bounds.push(...ll); }
+    for (const l of c.contexte || []) L.polyline(l, { color: '#5b6b88', weight: 3, opacity: .7, dashArray: '6 6' }).addTo(layers);
+    for (const l of c.lines || []) {
+      const ll = l.map(p => [p[0], p[1]]);
+      L.polyline(ll, { color: '#fff', weight: 10, opacity: .9 }).addTo(layers);
+      L.polyline(ll, { color: '#e11d48', weight: 6, opacity: 1 }).addTo(layers);
+      bounds.push(...ll);
+    }
+    if (c.mode !== 'carte' && c.lines?.length) {
+      const all = c.lines.flat(), ends = [all.reduce((m, p) => p[2] < m[2] ? p : m), all.reduce((m, p) => p[2] > m[2] ? p : m)];
+      for (const p of ends) L.marker([p[0], p[1]], { icon: L.divIcon({ className: 'pk-label', html: 'PK ' + Data.fmtPK(p[2]), iconSize: null }) }).addTo(layers);
+    }
     for (const a of c.acces) {
       L.circleMarker([a.lat, a.lon], { radius: 9, color: '#fff', weight: 2, fillColor: color(a.statut), fillOpacity: 1 }).addTo(layers).on('click', () => openAcces(a.key));
       bounds.push([a.lat, a.lon]);
     }
-    if (bounds.length) map.fitBounds(bounds, { padding: [20, 20] }); else map.setView([46.6, 2.4], 5);
+    zoneBounds = bounds;
+    if (!keepView) zoomZone();
     // filtres
     const counts = { tous: c.acces.length }; for (const s in STATUT) counts[s] = c.acces.filter(a => a.statut === s).length;
     $('filters').innerHTML = ['tous', 'confirme', 'probable', 'averifier'].map(k => `<button data-f="${k}" class="${filter === k ? 'on' : ''}">${k === 'tous' ? 'Tous' : STATUT[k]} (${counts[k]})</button>`).join('');
-    for (const b of $('filters').querySelectorAll('button')) b.onclick = () => { filter = b.dataset.f; render(); };
+    for (const b of $('filters').querySelectorAll('button')) b.onclick = () => { filter = b.dataset.f; render(true); };
     // liste triée par PK
     const list = c.acces.filter(a => filter === 'tous' || a.statut === filter).slice().sort((x, y) => (isFinite(x.pk) ? x.pk : 1e9) - (isFinite(y.pk) ? y.pk : 1e9) || (x.dDep || 0) - (y.dDep || 0));
     const rev = c.mode !== 'carte' && c.pkd > c.pkf; if (rev) list.reverse();
@@ -149,7 +167,7 @@
         if (m) { if (m.statut !== 'confirme') { m.statut = 'confirme'; m.commentaire = m.commentaire || r.commentaire; } }
         else merged.push({ ...r, pk: near.pk, sources: [...new Set([...(r.sources || []), 'Référentiel'])] });
       }
-      c.acces = merged; c.lines = res.lines; c.nomLigne = res.nomLigne || c.nomLigne; c.majRecherche = Date.now();
+      c.acces = merged; c.lines = res.lines; c.contexte = res.contexte || []; c.nomLigne = res.nomLigne || c.nomLigne; c.majRecherche = Date.now();
       await save(); render();
       msg.textContent = `${res.acces.length} accès trouvés (${added} nouveaux). Ce sont des accès probables, à vérifier.` + (res.pnCount === 0 && c.mode !== 'carte' ? '\n(Aucun passage à niveau SNCF trouvé pour cette ligne : PK estimés d\'après le tracé.)' : '');
     } catch (e) {
@@ -181,7 +199,7 @@
   async function addManual(lat, lon) {
     const near = Data.nearestOnLines([lat, lon], current.lines?.length ? current.lines : [[[lat, lon, NaN]]]);
     const a = { key: 'man:' + uid(), lat, lon, type: 'Accès ajouté', nom: 'Nouvel accès', detail: '', sources: ['Manuel'], statut: 'averifier', pk: near.pk, modifie: true };
-    current.acces.push(a); await save(); render(); openAcces(a.key);
+    current.acces.push(a); await save(); render(true); openAcces(a.key);
   }
   $('btnAddMap').onclick = () => {
     $('map').classList.add('picking'); toast('Touche la carte à l\'endroit de l\'accès.', 4000);
@@ -214,11 +232,11 @@
     const was = a.statut; a.statut = dlgStatut; a.modifie = true; a.majLe = Date.now();
     if (a.statut === 'confirme') await DB.put('referentiel', { key: a.key, lat: a.lat, lon: a.lon, nom: a.nom, type: a.type, commentaire: a.commentaire, pk: a.pk, sources: a.sources, statut: 'confirme', ligne: current.ligne, confirmeLe: Date.now() });
     else if (was === 'confirme') await DB.del('referentiel', a.key);
-    await save(); render(); toast('Enregistré');
+    await save(); render(true); toast('Enregistré');
   });
   $('dDel').onclick = async () => {
     current.acces = current.acces.filter(x => x.key !== dlgKey);
-    $('dlg').close('cancel'); await save(); render(); toast('Accès retiré');
+    $('dlg').close('cancel'); await save(); render(true); toast('Accès retiré');
   };
 
   /* ---------- Export / sauvegarde ---------- */
