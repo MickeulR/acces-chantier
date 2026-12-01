@@ -5,6 +5,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          curl -s "https://api.open-meteo.com/v1/meteofrance?latitude=48.55&longitude=1.59&hourly=temperature_2m,precipitation,weather_code,visibility&daily=sunrise,sunset&timezone=Europe%2FParis&forecast_days=3" | head -c 1500; echo
-          curl -s "https://api.open-meteo.com/v1/forecast?latitude=48.55&longitude=1.59&hourly=visibility&timezone=Europe%2FParis&forecast_days=3" | head -c 600; echo
-          curl -sI "https://api.open-meteo.com/v1/meteofrance?latitude=48.55&longitude=1.59&hourly=temperature_2m" -H "Origin: https://mickeulr.github.io" | grep -i access-control
+          curl -s "https://api.open-meteo.com/v1/forecast?latitude=48.48&longitude=1.51&hourly=temperature_2m,precipitation,weather_code,visibility&daily=sunrise,sunset&models=meteofrance_seamless,icon_seamless,ecmwf_ifs025&timezone=Europe%2FParis&forecast_days=3" | python3 -c "import json,sys;d=json.load(sys.stdin);print(d.get('hourly_units'));h=d['hourly'];[print(k,h[k][8:20]) for k in h if k!='time'];print(d.get('daily',{}).keys())"
