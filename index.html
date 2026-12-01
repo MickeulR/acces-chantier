@@ -61,6 +61,7 @@
   <!-- CHANTIER -->
   <section id="vChantier" class="view" hidden>
     <div id="chInfo" class="chinfo"></div>
+    <button type="button" id="meteo" class="meteo" hidden></button>
     <div class="pkfilter" id="pkFilter">
       <label>Filtre PK début<input id="fPkd" inputmode="text" autocomplete="off"></label>
       <label>Filtre PK fin<input id="fPkf" inputmode="text" autocomplete="off"></label>
@@ -152,6 +153,13 @@
     </div>
     <p class="meta">« Exporter le chantier » crée un fichier de sauvegarde. « Carte hors réseau » télécharge le plan et le satellite de la zone. « Importer mon Excel » lit les liens Maps / Imajnet de ton tableau : ces accès passent en « Confirmés ».</p>
   </form>
+</dialog>
+<dialog id="dlgMeteo" class="fiche-dlg">
+  <div class="fiche">
+    <div class="fhead"><h3 id="mTitle">Météo du chantier</h3><button type="button" id="meteoClose" class="ico close" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div id="mBody"></div>
+    <p class="meta" id="mMeta"></p>
+  </div>
 </dialog>
 <dialog id="dlgInfo" class="fiche-dlg">
   <div class="fiche">

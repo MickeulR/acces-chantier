@@ -141,3 +141,15 @@ dialog .minimap,dialog .leaflet-container{touch-action:none}
 .theme-btn{font-size:22px}
 .searchbox{margin:6px 0 8px}.searchbox input{padding:10px 12px}
 :root[data-theme=dark] .legend i[style*='#111']{background:#e5e7eb!important}
+
+.meteo{display:block;width:100%;text-align:left;font:inherit;font-size:14px;line-height:1.35;color:var(--text);background:var(--chip);border:1px solid var(--line);border-radius:10px;padding:7px 10px;margin:0 0 8px;cursor:pointer}
+.meteo .hint{font-size:12px}
+.meteo .warn{color:#b45309;font-weight:600}
+.mtab{width:100%;border-collapse:collapse;font-size:14px;margin:6px 0}
+.mtab th,.mtab td{padding:3px 4px;border-bottom:1px solid var(--line);text-align:center}
+.mtab th{font-size:12px;color:var(--muted);font-weight:600}
+.mtab tr.now td{background:var(--chip);font-weight:700}
+.mtab td.rain{color:#2563eb;font-weight:600}
+.mtab td.fog{color:#b45309;font-weight:600}
+.mday{font-size:14px;padding:6px 0;border-bottom:1px solid var(--line)}
+#mBody{max-height:calc(100dvh - 140px);overflow:auto}

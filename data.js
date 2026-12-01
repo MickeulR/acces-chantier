@@ -479,5 +479,5 @@ way["highway"~"${HW}"](around.r:40)->.h;
     streetview: `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lon}`
   });
 
-  return { parsePK, fmtPK, dist, nearestOnLines, searchByPK, searchByBox, links, corridor, _readGeom: readGeom, _readPoint: readPoint };
+  return { parsePK, fmtPK, dist, nearestOnLines, getJSON, searchByPK, searchByBox, links, corridor, _readGeom: readGeom, _readPoint: readPoint };
 })();
