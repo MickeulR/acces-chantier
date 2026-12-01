@@ -31,7 +31,7 @@
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
 
-  let current = null, map = null, layers = null, filter = 'tous', fType = 'tous', fSrc = 'tous', fPk = 'tous', picking = null, baseLayers = null;
+  let current = null, map = null, layers = null, hideSt = new Set(), fType = 'tous', fSrc = 'tous', fPk = 'tous', picking = null, baseLayers = null;
 
   /* ---------- Navigation ---------- */
   function show(view, title) {
@@ -92,7 +92,7 @@
     current = c;
     history[replace ? 'replaceState' : 'pushState'](null, '', '#chantier');
     show('vChantier', c.nom);
-    $('chMsg').textContent = ''; filter = fType = fSrc = fPk = 'tous'; $('qAcces').value = '';
+    $('chMsg').textContent = ''; hideSt = new Set(); fType = fSrc = fPk = 'tous'; $('qAcces').value = '';
     $('pkFilter').hidden = c.mode === 'carte'; syncFilterInputs();
     searchId++; searching = false; $('btnSearch').textContent = '↻ Relancer la recherche'; $('btnSearch').classList.remove('busy');
     initMap(); render();
@@ -258,15 +258,18 @@
     // filtres
     const cat = a => /Excel/.test(a.type) ? 'Autre' : /Passage à niveau/.test(a.type) ? 'PN' : /Chemin|Voie de service/.test(a.type) ? 'Chemin' : /^Route/.test(a.type) ? 'Pont / route' : 'Autre';
     const base = c.acces.filter(inF);
-    const stOk = (k, a) => k === 'tous' || (k.startsWith('sans:') ? a.statut !== k.slice(5) : a.statut === k);
-    const okS = a => stOk(filter, a), okT = a => fType === 'tous' || cat(a) === fType, okR = a => fSrc === 'tous' || a.sources.includes(fSrc);
+    const okS = a => !hideSt.has(a.statut), okT = a => fType === 'tous' || cat(a) === fType, okR = a => fSrc === 'tous' || a.sources.includes(fSrc);
     const km = a => isFinite(a.pk) ? String(Math.floor(a.pk)) : '?', okK = a => fPk === 'tous' || km(a) === fPk;
     const chips = (id, cur, vals, label, count, set) => {
       $(id).innerHTML = ['tous', ...vals].map(k => `<option value="${esc(k)}"${cur === k ? ' selected' : ''}>${k === 'tous' ? 'Tous' : esc(label(k))} (${count(k)})</option>`).join('');
       $(id).onchange = () => { set($(id).value); render(true); };
     };
     const SRC = { OSM: 'OpenStreetMap', SNCF: 'SNCF Open Data', Manuel: 'Ajout manuel', 'Référentiel': 'Mes accès confirmés', Excel: 'Mon Excel' };
-    chips('filters', filter, [...Object.keys(STATUT), ...Object.keys(STATUT).map(k => 'sans:' + k)], k => k.startsWith('sans:') ? `Sans « ${STATUT[k.slice(5)]} »` : STATUT[k], k => base.filter(a => stOk(k, a) && okT(a) && okR(a) && okK(a)).length, v => filter = v);
+    // statuts : un bouton afficher / masquer par statut, combinables, plus « Tout »
+    const nSt = k => base.filter(a => a.statut === k && okT(a) && okR(a) && okK(a)).length;
+    $('filters').innerHTML = `<span>Statut</span><button type="button" data-st="tout" class="${hideSt.size ? '' : 'on'}">Tout</button>` +
+      Object.keys(STATUT).map(k => `<button type="button" data-st="${k}" class="st-${k} ${hideSt.has(k) ? 'off' : 'on'}" aria-pressed="${!hideSt.has(k)}">${hideSt.has(k) ? '' : '✓ '}${STATUT[k]} (${nSt(k)})</button>`).join('');
+    for (const b of $('filters').querySelectorAll('button')) b.onclick = () => { const k = b.dataset.st; if (k === 'tout') hideSt.clear(); else if (hideSt.has(k)) hideSt.delete(k); else hideSt.add(k); render(true); };
     chips('filtersType', fType, ['PN', 'Chemin', 'Pont / route', 'Autre'], k => k, k => base.filter(a => (k === 'tous' || cat(a) === k) && okS(a) && okR(a) && okK(a)).length, v => fType = v);
     const srcs = [...new Set(c.acces.flatMap(a => a.sources))];
     chips('filtersSrc', fSrc, srcs, k => SRC[k] || k, k => base.filter(a => (k === 'tous' || a.sources.includes(k)) && okS(a) && okT(a) && okK(a)).length, v => fSrc = v);

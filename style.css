@@ -179,3 +179,8 @@ dialog .minimap,dialog .leaflet-container{touch-action:none}
 .mv-ctl button{border:1px solid #cbd5e1;background:#fff;border-radius:6px;padding:4px 6px;font:600 12px system-ui,sans-serif;color:#14213d}
 .mv-ctl button.on{background:#14213d;color:#fff;border-color:#14213d}
 .mapnote.moved{color:#b45309;font-weight:700;margin:0}
+.stfilters{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 4px}.stfilters>span{font-size:13px;margin-right:2px}
+.stfilters button{border:1px solid var(--line);border-radius:999px;padding:7px 10px;font:600 13px system-ui,sans-serif;background:var(--field);color:var(--text);cursor:pointer}
+.stfilters button.on[data-st=tout]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.stfilters button.st-confirme.on{background:#1d8a4b;color:#fff;border-color:#1d8a4b}.stfilters button.st-probable.on{background:#d97706;color:#fff;border-color:#d97706}.stfilters button.st-averifier.on{background:#5b6b88;color:#fff;border-color:#5b6b88}
+.stfilters button.off{opacity:.55;text-decoration:line-through}
