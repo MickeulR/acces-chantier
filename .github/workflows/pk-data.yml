@@ -1,0 +1,14 @@
+name: Mise à jour des repères PK
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  pk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -sfL https://raw.githubusercontent.com/nicolaswurtz/extras-opendata-sncf-reseau/master/pks.csv.zip -o /tmp/pks.zip && unzip -o /tmp/pks.zip -d /tmp
+          python3 tools/pk-split.py /tmp/pks.csv
+          git config user.name bot; git config user.email bot@users.noreply.github.com
+          git add data/pk && git commit -qm "Repères PK (hectomètres) par ligne — source extras-opendata-sncf-reseau, ODbL" && git push origin main || echo rien
