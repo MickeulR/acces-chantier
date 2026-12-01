@@ -1,14 +1,17 @@
 name: Sonde portails
 on: workflow_dispatch
+permissions:
+  contents: write
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
       - run: |
-          B=https://raw.githubusercontent.com/nicolaswurtz/extras-opendata-sncf-reseau
-          for br in main master; do curl -sfL $B/$br/pks.csv.zip -o pks.zip && echo "branche $br" && break; done
-          ls -la pks.zip; unzip -o pks.zip; ls -la
-          F=$(ls *.csv | head -1); head -5 "$F"; wc -l "$F"; grep -m5 '420000' "$F"
-          curl -sfL $B/$br/LICENSE | head -15
-          curl -sfL $B/$br/README.md | head -60
-          curl -sI $B/$br/pks.csv.zip | grep -i access-control
+          curl -sfL https://raw.githubusercontent.com/nicolaswurtz/extras-opendata-sncf-reseau/master/pks.csv.zip -o /tmp/pks.zip && unzip -o /tmp/pks.zip -d /tmp
+          python3 tools/pk-split.py /tmp/pks.csv; du -sh data/pk; ls data/pk | wc -l; ls -la data/pk/420000.json
+          node tools/eval-pk.js 420000
+          node tools/eval-pk.js 570000 | tail -2
+          node tools/eval-pk.js 1000 | tail -2
