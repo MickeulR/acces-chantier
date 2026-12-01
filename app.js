@@ -609,6 +609,16 @@
     return l;
   }
   const garer = a => a.route ? `🚗 Se garer : ${a.route.nom ? a.route.nom + ' (' + a.route.type + ')' : a.route.type} · ≈ ${a.route.aPied} m à pied jusqu'à la voie` : '';
+  // liens de la fiche recalculés avec les positions déplacées mais pas encore enregistrées
+  function liensProvisoires() {
+    const a = curAcces(); if (!a) return;
+    const acc = dlgPos ? { lat: dlgPos[0], lon: dlgPos[1] } : { lat: a.lat, lon: a.lon };
+    let route = a.route ? { ...a.route } : null;
+    if (route && dlgRoutePos) { route.lat = dlgRoutePos[0]; route.lon = dlgRoutePos[1]; }
+    if (route && (dlgPos || dlgRoutePos) && Data.dist([route.lat, route.lon], [acc.lat, acc.lon]) > 3) { const k = Math.cos(route.lat * Math.PI / 180); route.cap = Math.round((Math.atan2((acc.lon - route.lon) * k, acc.lat - route.lat) * 180 / Math.PI + 360) % 360); }
+    const l = linksOf({ ...a, ...acc, route });
+    for (const [id, h] of [['lView', l.view], ['lGo', l.go], ['lWaze', l.waze], ['lSV', l.streetview], ['lImaj', l.imajnet]]) if ($(id).href) $(id).href = h;
+  }
   function openAcces(key) {
     const a = current.acces.find(x => x.key === key); if (!a) return;
     dlgKey = key; dlgStatut = a.statut;
@@ -629,7 +639,7 @@
     if (!miniMap) {
       miniMap = L.map('dMap', { zoomControl: false, attributionControl: true }); satLayer().addTo(miniMap);
       miniMk = L.marker([0, 0], { draggable: true, icon: L.divIcon({ className: 'acc-mk', html: '<i></i>', iconSize: [30, 30] }) }).addTo(miniMap);
-      miniMk.on('dragend', () => { const p = miniMk.getLatLng(); dlgPos = [p.lat, p.lng]; $('dMoved').hidden = false; });
+      miniMk.on('dragend', () => { const p = miniMk.getLatLng(); dlgPos = [p.lat, p.lng]; $('dMoved').hidden = false; liensProvisoires(); });
       // sur téléphone : choisir ce qu'on déplace (📍 ou 🚗) puis toucher la carte à la bonne place
       const Mv = L.Control.extend({ options: { position: 'topleft' }, onAdd() {
         const d = L.DomUtil.create('div', 'mv-ctl'); d.innerHTML = '<span>Toucher pour placer :</span><button type="button" data-m="acc" class="on">📍 Accès</button><button type="button" data-m="car">🚗 Garer</button>';
@@ -640,7 +650,7 @@
       miniMap.on('click', e => {
         if (moveWhat === 'car' && miniCar) { miniCar.setLatLng(e.latlng); dlgRoutePos = [e.latlng.lat, e.latlng.lng]; }
         else { miniMk.setLatLng(e.latlng); dlgPos = [e.latlng.lat, e.latlng.lng]; }
-        $('dMoved').hidden = false;
+        $('dMoved').hidden = false; liensProvisoires();
       });
     }
     dlgPos = null; dlgRoutePos = null; $('dMoved').hidden = true;
@@ -649,7 +659,7 @@
     if (miniCar) { miniCar.remove(); miniCar = null; }
     if (a.route) {
       miniCar = L.marker([a.route.lat, a.route.lon], { draggable: true, icon: L.divIcon({ className: 'car-mk', html: '🚗', iconSize: [30, 30] }) }).addTo(miniMap);
-      miniCar.on('dragend', () => { const p = miniCar.getLatLng(); dlgRoutePos = [p.lat, p.lng]; $('dMoved').hidden = false; });
+      miniCar.on('dragend', () => { const p = miniCar.getLatLng(); dlgRoutePos = [p.lat, p.lng]; $('dMoved').hidden = false; liensProvisoires(); });
     }
     if (a.route && Data.dist([a.lat, a.lon], [a.route.lat, a.route.lon]) > 8) miniMap.fitBounds([[a.lat, a.lon], [a.route.lat, a.route.lon]], { padding: [30, 30], maxZoom: 18 });
     else miniMap.setView([a.lat, a.lon], 18);
