@@ -227,6 +227,35 @@ const Data = (() => {
   }
 
   // Ré-échantillonne pour une requête Overpass raisonnable
+
+  /* Repères PK tous les 100 m (extras-opendata-sncf-reseau, ODbL) : PK bien plus précis que le tracé seul */
+  const PKBASE = (typeof location !== 'undefined' && location.protocol !== 'file:' ? '' : 'https://mickeulr.github.io/acces-chantier/') + 'data/pk/';
+  const hectoCache = new Map();
+  async function getHecto(ligne) {
+    if (hectoCache.has(ligne)) return hectoCache.get(ligne);
+    let H = null;
+    try { const j = await getJSON(PKBASE + encodeURIComponent(ligne) + '.json', {}, 20000); if (Array.isArray(j) && j.length > 10) H = j; } catch (e) { /* pas de repères pour cette ligne */ }
+    hectoCache.set(ligne, H); return H;
+  }
+  function hectoCorridor(H, a, b) {
+    if (a > b) [a, b] = [b, a];
+    const out = []; let cur = [];
+    const close = () => { if (cur.length >= 2) out.push(cur); cur = []; };
+    for (let i = 0; i < H.length; i++) {
+      const [pk, lat, lon] = H[i], p = [lat, lon, pk];
+      if (i > 0) {
+        const [qk, qlat, qlon] = H[i - 1], q = [qlat, qlon, qk];
+        if (pk - qk > 0.25 || dist(q, p) > 400) { close(); }
+        else for (const cut of [a, b]) if ((qk - cut) * (pk - cut) < 0) {
+          const t = (cut - qk) / (pk - qk), x = [qlat + (lat - qlat) * t, qlon + (lon - qlon) * t, cut];
+          if (cut === a) { close(); cur.push(x); } else { cur.push(x); close(); }
+        }
+      }
+      if (pk >= a && pk <= b) cur.push(p); else if (cur.length) close();
+    }
+    close(); return out;
+  }
+
   function sample(lines, maxPts = 250) {
     const total = lines.reduce((s, l) => s + l.length, 0);
     const step = Math.max(1, Math.ceil(total / maxPts));
@@ -420,14 +449,16 @@ way["highway"~"^(primary|secondary|tertiary|unclassified|residential|living_stre
   /* Recherche par ligne + PK */
   async function searchByPK({ ligne, pkd, pkf, rayon }, onStep = () => {}, stillWanted = () => true) {
     onStep('Lecture du tracé de la ligne (SNCF Open Data)…');
-    const [line, pns] = await Promise.all([getLine(ligne), getPN(ligne)]);
+    const [line, pns, H] = await Promise.all([getLine(ligne), getPN(ligne), getHecto(ligne)]);
     const a = Math.min(pkd, pkf), b = Math.max(pkd, pkf);
-    const lines = corridor(line, pns, a, b);
+    let lines = H ? hectoCorridor(H, a, b) : [];
+    const hecto = lines.length > 0;
+    if (!hecto) lines = corridor(line, pns, a, b);
     if (!lines.length) {
       const lo = Math.min(...line.troncons.map(t => Math.min(t.pkd, t.pkf))), hi = Math.max(...line.troncons.map(t => Math.max(t.pkd, t.pkf)));
       throw new Error(`Les PK ${fmtPK(a)} à ${fmtPK(b)} ne sont pas sur la ligne ${ligne} (PK connus : ${fmtPK(lo)} à ${fmtPK(hi)}).`);
     }
-    const ctx = sample(corridor(line, pns, a - 15, b + 15), 800);
+    const ctx = sample(hecto ? hectoCorridor(H, a - 15, b + 15) : corridor(line, pns, a - 15, b + 15), 800);
     const voiesP = getVoies(ligne, ctx.concat(lines), a - 3, b + 3).catch(() => []);
     const pontsP = sncfRecords('liste-des-ponts-route', ligne).then(rs => rs.map(r => { const p = readPoint(r); return p ? { lat: p[0], lon: p[1], pk: parsePK(r.pk), nom: r.libelle || '', obstacle: r.obstacle || '' } : null; }).filter(Boolean)).catch(() => []);
     onStep('Recherche des accès dans OpenStreetMap…');
@@ -498,7 +529,7 @@ way["highway"~"^(primary|secondary|tertiary|unclassified|residential|living_stre
       if (pts.length > 1) voiesOSM.push({ nom: (t['ref:FR:SNCF_Reseau'] || '').split(',')[2] || '', type: t.service || 'voie', pts });
     }
     const voies = voiesOSM.length ? voiesOSM : await voiesP;
-    return { acces: found.filter(f => f.dVoie <= rayon + 50), lines: lines.map(l => l.map(p => [p[0], p[1], p[2]])), contexte, voies, poteaux, nomLigne: nomOSM || line.nom, pnCount: pns.length };
+    return { acces: found.filter(f => f.dVoie <= rayon + 50), lines: lines.map(l => l.map(p => [p[0], p[1], p[2]])), contexte, voies, poteaux, nomLigne: nomOSM || line.nom, pnCount: pns.length, hecto };
   }
 
   /* Recherche de secours : zone dessinée sur la carte (2 points) */

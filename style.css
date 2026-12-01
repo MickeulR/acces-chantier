@@ -163,3 +163,5 @@ dialog .minimap,dialog .leaflet-container{touch-action:none}
 .mjours{margin:8px 0 4px}.mjours button.on{background:var(--ink);color:#fff}:root[data-theme=dark] .mjours button.on{background:#3b5bdb}
 .garer{margin:2px 0 6px;font-size:14px;font-weight:600}
 .car-mk{font-size:22px;line-height:26px;text-align:center;filter:drop-shadow(0 0 2px #fff)}
+.clear-all{width:100%;margin:16px 0 8px}.clear-txt{font-size:15px;line-height:1.4;margin:10px 0}.clear-btns{display:grid;gap:8px}
+[hidden]{display:none!important}

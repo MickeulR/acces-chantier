@@ -86,6 +86,7 @@
     </div>
     <div class="searchbox"><input id="qAcces" type="search" placeholder="Rechercher un accès (nom ou PK, ex : Gallardon, 71+7)" aria-label="Rechercher un accès" autocomplete="off"></div>
     <div id="accesList" class="list"></div>
+    <button type="button" id="btnClearAll" class="btn danger wide clear-all">Retirer tous les accès du chantier</button>
   </section>
 </main>
 
@@ -155,6 +156,17 @@
     </div>
     <p class="meta">« Exporter le chantier » crée un fichier de sauvegarde (avec ses PDF). « Carte hors réseau » télécharge le plan et le satellite de la zone. « Importer mon Excel » lit les liens Maps / Imajnet de ton tableau : ces accès passent en « Confirmés ».</p>
   </form>
+</dialog>
+<dialog id="dlgClear" class="fiche-dlg">
+  <div class="fiche">
+    <div class="fhead"><h3>Retirer les accès ?</h3><button type="button" id="clearClose" class="ico close" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <p id="clearTxt" class="clear-txt"></p>
+    <div class="clear-btns">
+      <button type="button" id="clearShown" class="btn danger wide"></button>
+      <button type="button" id="clearAll" class="btn danger wide"></button>
+      <button type="button" id="clearCancel" class="btn wide">Annuler</button>
+    </div>
+  </div>
 </dialog>
 <dialog id="dlgDocs" class="fiche-dlg">
   <div class="fiche">

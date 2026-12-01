@@ -143,6 +143,7 @@
     }
     return best.d < 200 ? best.n : '';
   }
+  let shownKeys = [];
   let zoneBounds = [], keepView = false, showPoteaux = false;
   try { showPoteaux = localStorage.getItem('poteaux') === '1'; } catch (e) {}
   const paintPot = () => { $('btnPoteaux').setAttribute('aria-pressed', String(showPoteaux)); $('btnPoteaux').textContent = showPoteaux ? 'Masquer poteaux' : 'Afficher poteaux'; };
@@ -263,6 +264,7 @@
     // liste triée par PK
     const list = vis.slice().sort((x, y) => (isFinite(x.pk) ? x.pk : 1e9) - (isFinite(y.pk) ? y.pk : 1e9) || (x.dDep || 0) - (y.dDep || 0));
     const rev = c.mode !== 'carte' && c.pkd > c.pkf; if (rev) list.reverse();
+    shownKeys = list.map(a => a.key); $('btnClearAll').hidden = !c.acces.length;
     $('accesList').innerHTML = list.length ? list.map(a => `<div class="card ${a.statut}" data-k="${esc(a.key)}">
       <div class="t"><span>${esc(a.nom)}</span><span class="pk">${isFinite(a.pk) ? (a.pkOfficiel !== undefined && isFinite(a.pkOfficiel) ? 'PK ' : 'PK ≈ ') + Data.fmtPK(a.pk) : ''}</span></div>
       <div class="s"><span class="badge ${a.statut}">${STATUT[a.statut]}</span>${coteOf(a, c) ? `<span class="badge cote">côté ${coteOf(a, c)}</span>` : ''}${a.sources.map(s => `<span class="badge src">${esc(s)}</span>`).join('')} ${esc(a.type)}${a.detail ? ' · ' + esc(a.detail) : ''}</div>
@@ -304,7 +306,7 @@
       }
       c.acces = merged; c.lines = res.lines; c.contexte = res.contexte || []; c.voies = res.voies || []; c.poteaux = res.poteaux || []; c.nomLigne = res.nomLigne || c.nomLigne; c.majRecherche = Date.now();
       await save(); render(); majMeteo();
-      msg.textContent = `${res.acces.length} accès trouvés (${added} nouveaux). Ce sont des accès probables, à vérifier.` + (res.pnCount === 0 && c.mode !== 'carte' ? '\n(Aucun passage à niveau SNCF trouvé pour cette ligne : PK estimés d\'après le tracé.)' : '');
+      msg.textContent = `${res.acces.length} accès trouvés (${added} nouveaux). Ce sont des accès probables, à vérifier.` + (res.pnCount === 0 && !res.hecto && c.mode !== 'carte' ? '\n(Aucun passage à niveau SNCF trouvé pour cette ligne : PK estimés d\'après le tracé.)' : '');
     } catch (e) {
       if (e.cancelled || !wanted()) return;
       msg.className = 'msg err';
@@ -320,6 +322,19 @@
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && searching && current && Date.now() - lastProgress > 15000) runSearch(true);
   });
+
+  /* ---------- Retirer des accès d'un coup (avec confirmation) ---------- */
+  $('btnClearAll').onclick = () => {
+    const c = current, n = c.acces.length, conf = c.acces.filter(a => a.statut === 'confirme').length, ns = shownKeys.length;
+    $('clearTxt').innerHTML = `Ce chantier a <b>${n} accès</b>${conf ? `, dont <b>${conf} confirmé${conf > 1 ? 's' : ''}</b>` : ''}.<br>Leurs portails, codes, commentaires et photos seront perdus. Les accès confirmés restent gardés dans tes accès connus, et une nouvelle recherche retrouvera les accès automatiques.`;
+    $('clearShown').hidden = !ns || ns === n; $('clearShown').textContent = `Retirer seulement les ${ns} accès affichés (filtres)`;
+    $('clearAll').textContent = `Retirer les ${n} accès`;
+    $('dlgClear').showModal();
+  };
+  const clearDo = async keys => { const k = new Set(keys); const before = current.acces.length; current.acces = current.acces.filter(a => !k.has(a.key)); $('dlgClear').close(); await save(); render(true); toast(`${before - current.acces.length} accès retirés`); };
+  $('clearAll').onclick = () => clearDo(current.acces.map(a => a.key));
+  $('clearShown').onclick = () => clearDo(shownKeys);
+  $('clearClose').onclick = $('clearCancel').onclick = () => $('dlgClear').close();
 
   /* ---------- Documents PDF du chantier (gardés dans l'appli, lisibles hors réseau) ---------- */
   const docsOf = async id => (await DB.all('docs')).filter(d => d.ch === id).sort((a, b) => a.ajout - b.ajout);
