@@ -321,70 +321,83 @@
     if (document.visibilityState === 'visible' && searching && current && Date.now() - lastProgress > 15000) runSearch(true);
   });
 
-  /* ---------- Météo (Météo-France AROME via Open-Meteo) ---------- */
-  const OM = 'https://api.open-meteo.com/v1/';
+  /* ---------- Météo : 3 sources via Open-Meteo (Météo-France AROME/ARPEGE, ICON allemand, ECMWF européen) ---------- */
+  const OM = 'https://api.open-meteo.com/v1/forecast?';
+  const SOURCES = [{ id: 'meteofrance_seamless', nom: 'Météo-France', court: 'Météo-Fr.' }, { id: 'icon_seamless', nom: 'ICON (Allemagne)', court: 'ICON' }, { id: 'ecmwf_ifs025', nom: 'ECMWF (Europe)', court: 'ECMWF' }];
   const pad = n => String(n).padStart(2, '0');
+  const jourIso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   function meteoPoints(c) {
     let pts = [];
     if (c.mode !== 'carte' && c.lines && c.lines.length) {
       const [fa, fb] = filtrePK(c);
-      if (fb - fa > 10) pts = [pointAtPK(c.lines, fa + 1), pointAtPK(c.lines, fb - 1)];
-      else pts = [pointAtPK(c.lines, (fa + fb) / 2)];
+      pts = fb - fa > 10 ? [pointAtPK(c.lines, fa + 1), pointAtPK(c.lines, fb - 1)] : [pointAtPK(c.lines, (fa + fb) / 2)];
     }
     pts = pts.filter(Boolean);
     if (!pts.length && zoneBounds.length) { const la = zoneBounds.map(p => p[0] ?? p.lat), lo = zoneBounds.map(p => p[1] ?? p.lng); pts = [[(Math.min(...la) + Math.max(...la)) / 2, (Math.min(...lo) + Math.max(...lo)) / 2]]; }
     return pts.filter(p => isFinite(p[0]) && isFinite(p[1]));
   }
-  async function meteoAt(p) {
-    const q = `latitude=${p[0].toFixed(4)}&longitude=${p[1].toFixed(4)}&timezone=Europe%2FParis&forecast_days=3`;
-    const [a, v] = await Promise.all([
-      Data.getJSON(OM + 'meteofrance?' + q + '&hourly=temperature_2m,precipitation,weather_code&daily=sunrise,sunset', {}, 20000),
-      Data.getJSON(OM + 'forecast?' + q + '&hourly=visibility', {}, 20000).catch(() => null)]);
-    const vis = {}; if (v && v.hourly) v.hourly.time.forEach((t, i) => vis[t] = v.hourly.visibility[i]);
-    return { h: a.hourly.time.map((t, i) => ({ t, temp: a.hourly.temperature_2m[i], pluie: a.hourly.precipitation[i] || 0, code: a.hourly.weather_code[i], vis: vis[t] })).filter(x => x.temp != null),
-      jours: a.daily.time.map((d, i) => ({ d, lever: a.daily.sunrise[i], coucher: a.daily.sunset[i] })) };
+  const q = p => `latitude=${p[0].toFixed(4)}&longitude=${p[1].toFixed(4)}&timezone=Europe%2FParis&forecast_days=3`;
+  async function sourceAt(p, s, visDef) {
+    const a = await Data.getJSON(OM + q(p) + '&hourly=temperature_2m,precipitation,weather_code,visibility&models=' + s.id, {}, 20000);
+    return a.hourly.time.map((t, i) => ({ t, temp: a.hourly.temperature_2m[i], pluie: a.hourly.precipitation[i] || 0, code: a.hourly.weather_code[i], vis: a.hourly.visibility?.[i] ?? visDef[t] })).filter(x => x.temp != null);
   }
-  // Plusieurs points (zone > 10 km) : on garde le pire (plus de pluie, moins de visibilité, températures extrêmes)
-  function fusion(list) {
-    const base = list[0];
-    const h = base.h.map(x => {
-      const all = list.map(m => m.h.find(y => y.t === x.t)).filter(Boolean);
-      const vs = all.map(y => y.vis).filter(v => v != null);
-      return { t: x.t, temp: all.reduce((s, y) => s + y.temp, 0) / all.length, tmin: Math.min(...all.map(y => y.temp)), tmax: Math.max(...all.map(y => y.temp)),
-        pluie: Math.max(...all.map(y => y.pluie)), code: Math.max(...all.map(y => y.code ?? 0)), vis: vs.length ? Math.min(...vs) : null };
-    });
-    return { h, jours: base.jours, pts: list.length };
+  async function pointMeteo(p) {
+    const base = await Data.getJSON(OM + q(p) + '&hourly=visibility&daily=sunrise,sunset', {}, 20000);
+    const visDef = {}; base.hourly.time.forEach((t, i) => visDef[t] = base.hourly.visibility[i]);
+    const src = await Promise.all(SOURCES.map(s => sourceAt(p, s, visDef).catch(() => null)));
+    return { src, jours: base.daily.time.map((d, i) => ({ d, lever: base.daily.sunrise[i], coucher: base.daily.sunset[i] })) };
+  }
+  // Zone > 10 km : pour chaque source, on garde le pire des 2 bouts
+  function pire(hs) {
+    const ok = hs.filter(Boolean); if (!ok.length) return null;
+    return ok[0].map(x => { const all = ok.map(h => h.find(y => y.t === x.t)).filter(Boolean), vs = all.map(y => y.vis).filter(v => v != null);
+      return { t: x.t, temp: all.reduce((s, y) => s + y.temp, 0) / all.length, tmin: Math.min(...all.map(y => y.temp)), tmax: Math.max(...all.map(y => y.temp)), pluie: Math.max(...all.map(y => y.pluie)), code: Math.max(...all.map(y => y.code ?? 0)), vis: vs.length ? Math.min(...vs) : null }; });
   }
   const brouil = x => x.code === 45 || x.code === 48 || (x.vis != null && x.vis < 1000);
   const brume = x => !brouil(x) && x.vis != null && x.vis < 5000;
+  const neige = x => [71, 73, 75, 77, 85, 86].includes(x.code);
   const heure = t => +t.slice(11, 13);
-  const plage = hs => { if (!hs.length) return ''; const a = heure(hs[0].t), b = heure(hs[hs.length - 1].t) + 1; return `de ${a} h à ${b} h`; };
+  const plage = hs => { // heures regroupées en périodes : « 6 h–9 h, 14 h–17 h »
+    const r = []; for (const h of hs.map(x => heure(x.t))) { const l = r[r.length - 1]; if (l && h <= l[1] + 1) l[1] = h; else r.push([h, h]); }
+    return r.slice(0, 3).map(([a, b]) => `${a} h–${b + 1} h`).join(', ') + (r.length > 3 ? '…' : ''); };
   const mm = v => (Math.round(v * 10) / 10).toString().replace('.', ',');
+  const ICO = { brouillard: '🌫', brume: '🌁' };
+  const icone = x => neige(x) ? '❄' : x.pluie >= 0.1 ? '🌧' : brouil(x) ? ICO.brouillard : brume(x) ? ICO.brume : x.code <= 1 ? (heure(x.t) < 8 || heure(x.t) >= 18 ? '🌙' : '☀') : x.code === 2 ? '⛅' : '☁';
+  // Pire scénario d'une journée, toutes sources confondues, avec le nombre de sources d'accord
   function resumeJour(m, jour, depuis) {
-    const hs = m.h.filter(x => x.t.slice(0, 10) === jour && (!depuis || x.t >= depuis));
-    if (!hs.length) return null;
-    const tmin = Math.min(...hs.map(x => x.tmin ?? x.temp)), tmax = Math.max(...hs.map(x => x.tmax ?? x.temp));
-    const pl = hs.filter(x => x.pluie >= 0.1), tot = hs.reduce((s, x) => s + x.pluie, 0);
-    const br = hs.filter(brouil), bm = hs.filter(brume);
-    const neige = hs.some(x => [71, 73, 75, 77, 85, 86].includes(x.code));
+    const srcs = m.src.map(h => h && h.filter(x => x.t.slice(0, 10) === jour && (!depuis || x.t >= depuis))).filter(h => h && h.length);
+    if (!srcs.length) return null;
+    const n = srcs.length, tous = srcs.flat();
+    const heures = [...new Set(tous.map(x => x.t))].sort();
+    const at = (t, f) => srcs.some(h => h.some(x => x.t === t && f(x)));
+    const pl = heures.filter(t => at(t, x => x.pluie >= 0.1)), br = heures.filter(t => at(t, brouil)), bm = heures.filter(t => at(t, brume));
+    const tot = Math.max(...srcs.map(h => h.reduce((s, x) => s + x.pluie, 0)));
+    const qui = f => srcs.filter(h => h.some(f)).length;
     const j = m.jours.find(x => x.d === jour) || {};
-    return { hs, tmin, tmax, pl, tot, br, bm, neige, lever: (j.lever || '').slice(11, 16), coucher: (j.coucher || '').slice(11, 16) };
+    return { n, tmin: Math.min(...tous.map(x => x.tmin ?? x.temp)), tmax: Math.max(...tous.map(x => x.tmax ?? x.temp)), tot,
+      pl: pl.map(t => ({ t })), npl: qui(x => x.pluie >= 0.1), br: br.map(t => ({ t })), nbr: qui(brouil), bm: bm.map(t => ({ t })), nbm: qui(brume), neige: qui(neige),
+      lever: (j.lever || '').slice(11, 16), coucher: (j.coucher || '').slice(11, 16) };
   }
+  const accord = (k, n) => n > 1 ? ` (${k}/${n})` : '';
+  function phrase(r) {
+    const p = [r.pl.length ? `🌧 ${mm(r.tot)} mm ${plage(r.pl)}${accord(r.npl, r.n)}` : '☀ pas de pluie'];
+    if (r.neige) p.push(`<span class="warn">❄ neige${accord(r.neige, r.n)}</span>`);
+    if (r.br.length) p.push(`<span class="warn">${ICO.brouillard} brouillard ${plage(r.br)}${accord(r.nbr, r.n)}</span>`);
+    if (r.bm.length && !r.br.length) p.push(`${ICO.brume} brume ${plage(r.bm)}${accord(r.nbm, r.n)}`);
+    return p;
+  }
+  const nowKeys = () => { const now = new Date(), today = jourIso(now); return { now, today, hnow: `${today}T${pad(now.getHours())}:00` }; };
   function paintMeteo() {
     const c = current, b = $('meteo'); if (!c) return;
-    const m = c.meteo; if (!m || !m.h) { b.hidden = true; return; }
-    const now = new Date(), today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`, hnow = `${today}T${pad(now.getHours())}:00`;
-    let jour = today, lib = "Aujourd'hui", r = resumeJour(m, today, hnow);
-    if (!r || now.getHours() >= 20) { const d = new Date(now); d.setDate(d.getDate() + 1); jour = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; lib = 'Demain'; r = resumeJour(m, jour); }
+    const m = c.meteo; if (!m || !m.src) { b.hidden = true; return; }
+    const { now, today, hnow } = nowKeys();
+    let lib = "Aujourd'hui", r = now.getHours() < 20 ? resumeJour(m, today, hnow) : null;
+    if (!r) { const d = new Date(now); d.setDate(d.getDate() + 1); lib = 'Demain'; r = resumeJour(m, jourIso(d)); }
     if (!r) { b.hidden = true; return; }
-    const cur = m.h.find(x => x.t === hnow);
-    const parts = [`🌡 ${Math.round(r.tmin)}° → ${Math.round(r.tmax)}°${cur && lib !== 'Demain' ? ` (maintenant ${Math.round(cur.temp)}°)` : ''}`];
-    parts.push(r.pl.length ? `🌧 pluie ${mm(r.tot)} mm (${plage(r.pl)})` : '☀ pas de pluie');
-    if (r.neige) parts.push('<span class="warn">❄ neige</span>');
-    if (r.br.length) parts.push(`<span class="warn">🌫 brouillard (${plage(r.br)})</span>`);
-    else if (r.bm.length) parts.push(`🌫 brume (${plage(r.bm)})`);
-    if (r.lever) parts.push(`☀ ${r.lever} → ${r.coucher}`);
-    b.innerHTML = `<b>${lib}</b> · ${parts.join(' · ')}<br><span class="hint">Météo-France AROME · mise à jour ${fmtDate(m.le)}${m.pts > 1 ? ' · pire des 2 bouts de la zone' : ''} · appuie pour le détail</span>`;
+    const cur = lib !== 'Demain' && m.src.map(h => h && h.find(x => x.t === hnow)).find(Boolean);
+    const parts = [`🌡 ${Math.round(r.tmin)}° → ${Math.round(r.tmax)}°${cur ? ` (maintenant ${Math.round(cur.temp)}°)` : ''}`, ...phrase(r)];
+    if (r.lever) parts.push(`🌅 ${r.lever} → ${r.coucher}`);
+    b.innerHTML = `<b>${lib}</b> · ${parts.join(' · ')}<br><span class="hint">Pire scénario de ${r.n} source${r.n > 1 ? 's' : ''} · mise à jour ${fmtDate(m.le)}${m.pts > 1 ? ' · 2 bouts de la zone' : ''} · appuie pour le détail</span>`;
     b.hidden = false;
   }
   let meteoBusy = false;
@@ -392,37 +405,38 @@
     const c = current; if (!c || meteoBusy || !navigator.onLine) return paintMeteo();
     const pts = meteoPoints(c); if (!pts.length) return paintMeteo();
     const cle = pts.map(p => p.map(x => x.toFixed(3)).join(',')).join(';');
-    if (!force && c.meteo && c.meteo.cle === cle && Date.now() - c.meteo.le < 3600e3) return paintMeteo();
+    if (!force && c.meteo && c.meteo.src && c.meteo.cle === cle && Date.now() - c.meteo.le < 3600e3) return paintMeteo();
     meteoBusy = true;
     try {
-      const m = fusion(await Promise.all(pts.map(meteoAt)));
-      m.le = Date.now(); m.cle = cle;
-      if (current === c) { c.meteo = m; await DB.put('chantiers', c); }
+      const res = await Promise.all(pts.map(pointMeteo));
+      const src = SOURCES.map((s, i) => pire(res.map(r => r.src[i])));
+      if (src.some(Boolean) && current === c) { c.meteo = { src, jours: res[0].jours, le: Date.now(), cle, pts: pts.length }; await DB.put('chantiers', c); }
     } catch (e) { /* hors réseau : on garde la dernière prévision */ }
     finally { meteoBusy = false; }
     paintMeteo();
   }
-  setInterval(() => { if (document.visibilityState === 'visible' && current && $('vChantier') && !$('vChantier').hidden) majMeteo(); }, 5 * 60e3);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && current) majMeteo(); });
+  setInterval(() => { if (document.visibilityState === 'visible' && current && !$('vChantier').hidden) majMeteo(); }, 5 * 60e3);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && current && !$('vChantier').hidden) majMeteo(); });
   $('meteo').onclick = () => {
-    const m = current && current.meteo; if (!m) return;
-    const now = new Date(), today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`, hnow = `${today}T${pad(now.getHours())}:00`;
-    const jours = [...new Set(m.h.map(x => x.t.slice(0, 10)))];
+    const m = current && current.meteo; if (!m || !m.src) return;
+    const { today, hnow } = nowKeys();
+    const idx = SOURCES.map((s, i) => i).filter(i => m.src[i]);
     const nomJour = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
-    const ligne = x => `<tr class="${x.t === hnow ? 'now' : ''}"><td>${heure(x.t)} h</td><td>${Math.round(x.temp)}°</td><td class="${x.pluie >= 0.1 ? 'rain' : ''}">${x.pluie >= 0.1 ? mm(x.pluie) + ' mm' : '–'}</td><td class="${brouil(x) || brume(x) ? 'fog' : ''}">${brouil(x) ? 'brouillard' : brume(x) ? 'brume' : '–'}</td></tr>`;
+    const cell = x => x ? `<span class="mi">${icone(x)}</span>${x.pluie >= 0.1 ? `<span class="rain">${mm(x.pluie)}</span>` : ''} ${Math.round(x.temp)}°` : '–';
     let html = '';
-    const r0 = resumeJour(m, today);
+    const r0 = resumeJour(m, today, hnow);
     if (r0) {
-      const hs = m.h.filter(x => x.t.slice(0, 10) === today && x.t >= hnow);
-      html += `<div class="mday"><b>Aujourd'hui</b>${r0.lever ? ` · ☀ ${r0.lever} → ${r0.coucher}` : ''}</div>`;
-      html += hs.length ? `<table class="mtab"><tr><th>Heure</th><th>Temp.</th><th>Pluie</th><th>Visibilité</th></tr>${hs.map(ligne).join('')}</table>` : '';
+      const heures = [...new Set(idx.flatMap(i => m.src[i].filter(x => x.t.slice(0, 10) === today && x.t >= hnow).map(x => x.t)))].sort();
+      html += `<div class="mday"><b>Aujourd'hui</b> · pire scénario : ${phrase(r0).join(' · ')}${r0.lever ? ` · 🌅 ${r0.lever} → ${r0.coucher}` : ''}</div>`;
+      html += `<table class="mtab"><tr><th>Heure</th>${idx.map(i => `<th>${SOURCES[i].court}</th>`).join('')}</tr>` +
+        heures.map(t => `<tr class="${t === hnow ? 'now' : ''}"><td>${heure(t)} h</td>${idx.map(i => `<td>${cell(m.src[i].find(x => x.t === t))}</td>`).join('')}</tr>`).join('') + '</table>';
     }
-    for (const d of jours.filter(d => d > today).slice(0, 2)) {
+    for (const d of [...new Set(idx.flatMap(i => m.src[i].map(x => x.t.slice(0, 10))))].filter(d => d > today).slice(0, 2)) {
       const r = resumeJour(m, d); if (!r) continue;
-      html += `<div class="mday"><b>${esc(nomJour(d))}</b><br>🌡 ${Math.round(r.tmin)}° → ${Math.round(r.tmax)}° · ${r.pl.length ? `🌧 ${mm(r.tot)} mm (${plage(r.pl)})` : '☀ pas de pluie'}${r.neige ? ' · ❄ neige' : ''}${r.br.length ? ` · 🌫 brouillard (${plage(r.br)})` : r.bm.length ? ` · 🌫 brume (${plage(r.bm)})` : ''}${r.lever ? ` · ☀ ${r.lever} → ${r.coucher}` : ''}</div>`;
+      html += `<div class="mday"><b>${esc(nomJour(d))}</b> · pire scénario<br>🌡 ${Math.round(r.tmin)}° → ${Math.round(r.tmax)}° · ${phrase(r).join(' · ')}${r.lever ? ` · 🌅 ${r.lever} → ${r.coucher}` : ''}</div>`;
     }
     $('mBody').innerHTML = html;
-    $('mMeta').textContent = `Prévisions Météo-France (modèle AROME, maille 1,3 km) via Open-Meteo, visibilité via Open-Meteo. Mise à jour ${fmtDate(m.le)}${navigator.onLine ? '' : ' (hors connexion)'}.`;
+    $('mMeta').innerHTML = `🌧 pluie en mm sur l'heure · ${ICO.brouillard} brouillard (moins de 1 km) · ${ICO.brume} brume (1 à 5 km). (2/3) = nombre de sources d'accord. Sources : ${idx.map(i => SOURCES[i].nom).join(', ')}, via Open-Meteo. Mise à jour ${fmtDate(m.le)}${navigator.onLine ? '' : ' (hors connexion)'}.`;
     $('dlgMeteo').showModal();
   };
   $('meteoClose').onclick = () => $('dlgMeteo').close();

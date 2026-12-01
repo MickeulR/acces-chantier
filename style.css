@@ -153,3 +153,4 @@ dialog .minimap,dialog .leaflet-container{touch-action:none}
 .mtab td.fog{color:#b45309;font-weight:600}
 .mday{font-size:14px;padding:6px 0;border-bottom:1px solid var(--line)}
 #mBody{max-height:calc(100dvh - 140px);overflow:auto}
+.mtab td{white-space:nowrap}.mtab .mi{font-size:16px;margin-right:2px}.mtab .rain{color:#2563eb;font-weight:600;margin-right:3px}
