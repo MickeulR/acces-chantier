@@ -118,6 +118,9 @@
       baseLayers = { plan: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }), sat: satLayer() };
       baseLayers.plan.addTo(map);
       layers = L.layerGroup().addTo(map);
+      hectoLayer = L.layerGroup();
+      const hm = () => { if (map.getZoom() >= 16) hectoLayer.addTo(map); else hectoLayer.remove(); };
+      map.on('zoomend', hm); hm();
       const Zoom = L.Control.extend({ options: { position: 'topright' }, onAdd() {
         const b = L.DomUtil.create('button', 'zoom-zone'); b.type = 'button'; b.textContent = '⤢'; b.setAttribute('aria-label', 'Voir toute la zone du chantier'); b.title = 'Voir toute la zone du chantier';
         L.DomEvent.disableClickPropagation(b); b.onclick = () => zoomZone(); return b; } });
@@ -143,7 +146,7 @@
     }
     return best.d < 200 ? best.n : '';
   }
-  let shownKeys = [];
+  let shownKeys = [], hectoLayer = null;
   let zoneBounds = [], keepView = false, showPoteaux = false;
   try { showPoteaux = localStorage.getItem('poteaux') === '1'; } catch (e) {}
   const paintPot = () => { $('btnPoteaux').setAttribute('aria-pressed', String(showPoteaux)); $('btnPoteaux').textContent = showPoteaux ? 'Masquer poteaux' : 'Afficher poteaux'; };
@@ -231,6 +234,13 @@
       for (let k = Math.ceil(ca / step) * step; k <= cb; k += step) {
         if (Math.abs(k - fa) < 0.05 || Math.abs(k - fb) < 0.05) continue;
         const p = pointAtPK(c.lines, k); if (p) L.marker(p, { icon: L.divIcon({ className: 'pk-km', html: String(k), iconSize: null }), interactive: false }).addTo(layers);
+      }
+      // hectomètres (repères tous les 100 m), visibles en zoomant
+      hectoLayer.clearLayers();
+      for (let h = Math.ceil(ca * 10); h <= Math.floor(cb * 10); h++) {
+        if (h % 10 === 0) continue;
+        const p = pointAtPK(c.lines, h / 10); if (!p) continue;
+        L.marker(p, { icon: L.divIcon({ className: 'pk-hm', html: `<i></i>${Math.floor(h / 10)},${h % 10}`, iconSize: null }), interactive: false }).addTo(hectoLayer);
       }
       for (const pk of [fa, fb]) { const p = pointAtPK(c.lines, pk); if (p) L.marker(p, { icon: L.divIcon({ className: 'pk-label', html: 'PK ' + Data.fmtPK(pk), iconSize: null }), interactive: false }).addTo(layers); }
     }
