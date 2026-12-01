@@ -31,7 +31,7 @@
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
 
-  let current = null, map = null, layers = null, filter = 'tous', fType = 'tous', fSrc = 'tous', picking = null, baseLayers = null;
+  let current = null, map = null, layers = null, filter = 'tous', fType = 'tous', fSrc = 'tous', fPk = 'tous', picking = null, baseLayers = null;
 
   /* ---------- Navigation ---------- */
   function show(view, title) {
@@ -82,7 +82,7 @@
     current = c;
     history[replace ? 'replaceState' : 'pushState'](null, '', '#chantier');
     show('vChantier', c.nom);
-    $('chMsg').textContent = ''; filter = fType = fSrc = 'tous';
+    $('chMsg').textContent = ''; filter = fType = fSrc = fPk = 'tous';
     $('pkFilter').hidden = c.mode === 'carte'; syncFilterInputs();
     searchId++; searching = false; $('btnSearch').textContent = '↻ Relancer la recherche'; $('btnSearch').classList.remove('busy');
     initMap(); render();
@@ -108,9 +108,10 @@
   const satLayer = () => L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Imagerie © Esri' });
   let zoneBounds = [], keepView = false, showPoteaux = false;
   try { showPoteaux = localStorage.getItem('poteaux') === '1'; } catch (e) {}
-  $('btnPoteaux').setAttribute('aria-pressed', String(showPoteaux));
+  const paintPot = () => { $('btnPoteaux').setAttribute('aria-pressed', String(showPoteaux)); $('btnPoteaux').textContent = showPoteaux ? 'Masquer poteaux' : 'Afficher poteaux'; };
+  paintPot();
   $('btnPoteaux').onclick = () => {
-    showPoteaux = !showPoteaux; $('btnPoteaux').setAttribute('aria-pressed', String(showPoteaux));
+    showPoteaux = !showPoteaux; paintPot();
     try { localStorage.setItem('poteaux', showPoteaux ? '1' : '0'); } catch (e) {}
     if (showPoteaux && current && !(current.poteaux || []).length) toast('Aucun poteau connu dans OpenStreetMap ici (ou relance la recherche).', 4000);
     render(true);
@@ -199,15 +200,20 @@
     const cat = a => /Passage à niveau/.test(a.type) ? 'PN' : /Chemin|Voie de service/.test(a.type) ? 'Chemin' : /^Route/.test(a.type) ? 'Pont / route' : 'Autre';
     const base = c.acces.filter(inF);
     const okS = a => filter === 'tous' || a.statut === filter, okT = a => fType === 'tous' || cat(a) === fType, okR = a => fSrc === 'tous' || a.sources.includes(fSrc);
+    const km = a => isFinite(a.pk) ? String(Math.floor(a.pk)) : '?', okK = a => fPk === 'tous' || km(a) === fPk;
     const chips = (id, cur, vals, label, count, set) => {
       $(id).innerHTML = ['tous', ...vals].map(k => `<option value="${esc(k)}"${cur === k ? ' selected' : ''}>${k === 'tous' ? 'Tous' : esc(label(k))} (${count(k)})</option>`).join('');
       $(id).onchange = () => { set($(id).value); render(true); };
     };
-    chips('filters', filter, Object.keys(STATUT), k => STATUT[k], k => base.filter(a => (k === 'tous' || a.statut === k) && okT(a) && okR(a)).length, v => filter = v);
-    chips('filtersType', fType, ['PN', 'Chemin', 'Pont / route', 'Autre'], k => k, k => base.filter(a => (k === 'tous' || cat(a) === k) && okS(a) && okR(a)).length, v => fType = v);
+    const SRC = { OSM: 'OpenStreetMap', SNCF: 'SNCF Open Data', Manuel: 'Ajout manuel', 'Référentiel': 'Mes accès confirmés' };
+    chips('filters', filter, Object.keys(STATUT), k => STATUT[k], k => base.filter(a => (k === 'tous' || a.statut === k) && okT(a) && okR(a) && okK(a)).length, v => filter = v);
+    chips('filtersType', fType, ['PN', 'Chemin', 'Pont / route', 'Autre'], k => k, k => base.filter(a => (k === 'tous' || cat(a) === k) && okS(a) && okR(a) && okK(a)).length, v => fType = v);
     const srcs = [...new Set(c.acces.flatMap(a => a.sources))];
-    chips('filtersSrc', fSrc, srcs, k => k, k => base.filter(a => (k === 'tous' || a.sources.includes(k)) && okS(a) && okT(a)).length, v => fSrc = v);
-    const vis = base.filter(a => okS(a) && okT(a) && okR(a));
+    chips('filtersSrc', fSrc, srcs, k => SRC[k] || k, k => base.filter(a => (k === 'tous' || a.sources.includes(k)) && okS(a) && okT(a) && okK(a)).length, v => fSrc = v);
+    const kms = [...new Set(base.map(km))].sort((x, y) => (x === '?') - (y === '?') || x - y);
+    if (fPk !== 'tous' && !kms.includes(fPk)) fPk = 'tous';
+    chips('filtersPk', fPk, kms, k => k === '?' ? 'sans PK' : `${k} → ${+k + 1}`, k => base.filter(a => (k === 'tous' || km(a) === k) && okS(a) && okT(a) && okR(a)).length, v => fPk = v);
+    const vis = base.filter(a => okS(a) && okT(a) && okR(a) && okK(a));
     for (const a of vis) {
       L.circleMarker([a.lat, a.lon], { radius: 9, color: '#fff', weight: 2, fillColor: color(a.statut), fillOpacity: 1 }).addTo(layers).on('click', () => openAcces(a.key));
       bounds.push([a.lat, a.lon]);
@@ -377,29 +383,32 @@
     b.dataset.armed = '';
     await DB.del('chantiers', current.id); toast('Chantier supprimé'); home();
   };
-  $('title').onclick = () => { if (!current) return; $('editCh').hidden = true; $('btnEditCh').hidden = false; $('dlgCh').showModal(); };
-  $('btnEditCh').onclick = () => {
+  $('title').onclick = () => {
+    if (!current) return;
     const c = current, f = $('editCh');
     f.nom.value = c.nom; f.ligne.value = c.ligne || ''; f.pkd.value = c.mode === 'carte' ? '' : Data.fmtPK(c.pkd); f.pkf.value = c.mode === 'carte' ? '' : Data.fmtPK(c.pkf); f.rayon.value = String(c.rayon || 300);
     for (const el of f.querySelectorAll('.pkonly')) el.hidden = c.mode === 'carte';
-    f.hidden = false; $('btnEditCh').hidden = true; $('editMsg').textContent = '';
+    $('editMsg').hidden = true; $('dlgCh').showModal();
   };
+  $('chClose').onclick = () => $('dlgCh').close();
+  $('btnInfo').onclick = () => $('dlgInfo').showModal();
+  $('infoClose').onclick = () => $('dlgInfo').close();
   $('editCh').onsubmit = async e => {
     e.preventDefault();
-    const c = current, f = e.target, m = $('editMsg');
-    const nom = f.nom.value.trim(); if (!nom) { m.textContent = 'Donne un nom au chantier.'; return; }
+    const c = current, f = e.target, m = $('editMsg'); const err = t => { m.textContent = t; m.hidden = false; };
+    const nom = f.nom.value.trim(); if (!nom) return err('Donne un nom au chantier.');
     let geo = +f.rayon.value !== (c.rayon || 300);
     if (c.mode !== 'carte') {
       const ligne = f.ligne.value.replace(/\D/g, ''), pkd = Data.parsePK(f.pkd.value), pkf = Data.parsePK(f.pkf.value);
-      if (ligne.length !== 6) { m.textContent = 'Le code ligne doit faire 6 chiffres.'; return; }
-      if (!isFinite(pkd) || !isFinite(pkf)) { m.textContent = 'PK non compris (ex : 75+200).'; return; }
+      if (ligne.length !== 6) return err('Le code ligne doit faire 6 chiffres.');
+      if (!isFinite(pkd) || !isFinite(pkf)) return err('PK non compris (ex : 75+200).');
       if (ligne !== c.ligne || pkd !== c.pkd || pkf !== c.pkf) geo = true;
       c.ligne = ligne; c.pkd = pkd; c.pkf = pkf;
     }
     c.nom = nom; c.rayon = +f.rayon.value;
     if (geo) { c.lines = []; c.contexte = []; c.voies = []; c.majRecherche = null; delete c.fpkd; delete c.fpkf; }
     await save(); $('dlgCh').close(); toast(geo ? 'Chantier modifié : nouvelle recherche…' : 'Chantier modifié');
-    openChantier(c.id, true);
+    if (geo) openChantier(c.id, true); else { $('title').textContent = c.nom; render(true); }
   };
   $('btnOffline').onclick = async () => {
     const c = current, btn = $('btnOffline');

@@ -64,10 +64,10 @@
       <label>Filtre PK fin<input id="fPkf" inputmode="text" autocomplete="off"></label>
       <button id="fReset" class="btn" type="button" title="Revenir aux PK du chantier">Tout</button>
     </div>
-    <div class="seg base" id="baseSeg"><button type="button" data-b="plan" class="on">Plan</button><button type="button" data-b="sat">Satellite</button><button type="button" id="btnPoteaux" aria-pressed="false">Poteaux</button></div>
+    <div class="seg base" id="baseSeg"><button type="button" data-b="plan" class="on">Plan</button><button type="button" data-b="sat">Satellite</button><button type="button" id="btnPoteaux" aria-pressed="false">Afficher poteaux</button></div>
     <div id="map" class="map"></div>
     <div class="legend"><span><i style="background:#e11d48"></i>Zone filtrée</span><span><i style="background:#9aa3b2"></i>Chantier hors filtre</span><span><i style="background:#111"></i>Reste de la ligne</span><span><i class="dot" style="background:#1d8a4b"></i>Confirmé</span><span><i class="dot" style="background:#d97706"></i>Probable</span><span><i class="dot" style="background:#5b6b88"></i>À vérifier</span></div>
-    <button id="btnSearch" class="btn primary big search">↻ Relancer la recherche</button>
+    <div class="searchrow"><button id="btnSearch" class="btn primary big search">↻ Relancer la recherche</button><button type="button" id="btnInfo" class="ico info-btn" aria-label="Comment fonctionne la recherche" title="Comment fonctionne la recherche">i</button></div>
     <div class="row2 adds">
       <button id="btnAddHere" class="btn">+ Accès à ma position</button>
       <button id="btnAddMap" class="btn">+ Accès sur la carte</button>
@@ -77,6 +77,7 @@
       <label>Statut<select id="filters"></select></label>
       <label>Type<select id="filtersType"></select></label>
       <label>Source<select id="filtersSrc"></select></label>
+      <label>PK<select id="filtersPk"></select></label>
     </div>
     <div id="accesList" class="list"></div>
   </section>
@@ -122,29 +123,46 @@
 </dialog>
 
 <!-- Données du chantier -->
-<dialog id="dlgCh">
-  <form method="dialog" class="form">
-    <h3>Chantier</h3>
-    <button type="button" id="btnEditCh" class="btn">Modifier le nom, les PK, la distance</button>
+<dialog id="dlgCh" class="fiche-dlg">
+  <form id="editCh" class="fiche">
+    <div class="fhead">
+      <h3>Chantier</h3>
+      <button type="submit" class="ico save" aria-label="Enregistrer" title="Enregistrer"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/></svg></button>
+      <button type="button" id="chClose" class="ico close" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <label class="lab">Nom du chantier<input name="nom" required></label>
+    <div class="row2 pkonly"><label class="lab">Code ligne<input name="ligne" inputmode="numeric"></label><label class="lab">Distance autour de la voie<select name="rayon"><option value="150">150 m</option><option value="300">300 m</option><option value="600">600 m</option></select></label></div>
+    <div class="row2 pkonly"><label class="lab">PK début<input name="pkd" autocomplete="off"></label><label class="lab">PK fin<input name="pkf" autocomplete="off"></label></div>
+    <p class="meta">Si tu changes la ligne, les PK ou la distance, la recherche est relancée. Tes accès confirmés, à vérifier ou modifiés sont gardés.</p>
+    <p id="editMsg" class="msg err" hidden></p>
+    <div class="sep"></div>
+    <div class="grid2 small-btns">
+      <button type="button" id="btnCsv" class="btn">Export Excel (CSV)</button>
+      <button type="button" id="btnExpCh" class="btn">Exporter le chantier</button>
+      <label class="btn">Importer un fichier<input id="fileImpCh" type="file" accept=".json,application/json" hidden></label>
+      <button type="button" id="btnOffline" class="btn">Carte hors réseau</button>
+    </div>
+    <p class="meta">« Exporter le chantier » crée un fichier de sauvegarde à garder ou partager. « Carte hors réseau » télécharge le plan et le satellite de la zone.</p>
   </form>
-  <form id="editCh" class="form" hidden>
-    <label>Nom du chantier<input name="nom" required></label>
-    <label class="pkonly">Code ligne<input name="ligne" inputmode="numeric"></label>
-    <div class="row2 pkonly"><label>PK début<input name="pkd" autocomplete="off"></label><label>PK fin<input name="pkf" autocomplete="off"></label></div>
-    <label>Distance de recherche autour de la voie<select name="rayon"><option value="150">150 m</option><option value="300">300 m</option><option value="600">600 m</option></select></label>
-    <p class="hint">Si tu changes la ligne, les PK ou la distance, la recherche est relancée. Tes accès confirmés, à vérifier ou modifiés sont gardés.</p>
-    <p id="editMsg" class="msg err"></p>
-    <button class="btn primary">Enregistrer les modifications</button>
-  </form>
-  <form method="dialog" class="form" style="margin-top:14px">
-    <h3>Données du chantier</h3>
-    <p class="hint">Exporter pour Excel, ou garder / partager un fichier de ce chantier. Importer un fichier ajoute ses chantiers et accès confirmés à l'appli.</p>
-    <button type="button" id="btnCsv" class="btn">Exporter en Excel (CSV)</button>
-    <button type="button" id="btnExpCh" class="btn">Exporter ce chantier (fichier de sauvegarde)</button>
-    <label class="btn">Importer un fichier de sauvegarde<input id="fileImpCh" type="file" accept=".json,application/json" hidden></label>
-    <button type="button" id="btnOffline" class="btn">Télécharger la carte pour le hors réseau</button>
-    <button value="close" class="btn primary">Fermer</button>
-  </form>
+</dialog>
+<dialog id="dlgInfo" class="fiche-dlg">
+  <div class="fiche">
+    <div class="fhead"><h3>Comment l'appli trouve les accès</h3><button type="button" id="infoClose" class="ico close" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <ol class="info">
+      <li><b>Tracé de la ligne</b> : le tracé officiel SNCF Réseau (Open Data) donne la position de chaque PK. Il est recalé sur les PK officiels des passages à niveau.</li>
+      <li><b>Voies et poteaux</b> : les voies et les poteaux caténaire viennent d'OpenStreetMap, la même base que Carto Tchoo.</li>
+      <li><b>Accès cherchés autour des voies</b>, dans la distance choisie (300 m par défaut) :
+        <ul><li>passages à niveau, traversées piétonnes, accès rail-route ;</li>
+        <li>routes qui passent sous ou sur la voie (ponts) ;</li>
+        <li>chemins et voies de service qui arrivent à moins de 20 m du rail, sentiers à moins de 12 m ;</li>
+        <li>routes qui longent la voie à moins de 40 m ;</li>
+        <li>portails à moins de 40 m des voies.</li></ul></li>
+      <li><b>Vérification SNCF</b> : les PN et les ponts-route sont comparés aux listes officielles SNCF (nom et PK exacts, source « SNCF »).</li>
+      <li><b>Tri</b> : les doublons sont fusionnés, et un sentier ou une route proche d'un meilleur accès (moins de 60 m) est retiré.</li>
+      <li><b>PK</b> : exact pour les PN et ponts SNCF, estimé (≈) pour les autres.</li>
+    </ol>
+    <p class="meta">Un accès trouvé automatiquement est « Probable », jamais autorisé : il doit être vérifié.</p>
+  </div>
 </dialog>
 
 <div id="toast" class="toast" hidden></div>
