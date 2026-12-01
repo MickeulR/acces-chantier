@@ -170,3 +170,6 @@ dialog .minimap,dialog .leaflet-container{touch-action:none}
 .pk-hm span{position:absolute;left:9px;top:-7px;color:#14213d;font:600 10px system-ui,sans-serif;white-space:nowrap;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff}
 :root[data-theme=dark] .pk-hm span{color:#fff;text-shadow:0 0 2px #000,0 0 3px #000}:root[data-theme=dark] .pk-hm i{background:#fff;box-shadow:0 0 0 1px #000}
 .links5 a.off,.near a.off{opacity:.35;pointer-events:none;filter:grayscale(1)}
+.acc-mk i{display:block;width:22px;height:22px;margin:4px;border-radius:50%;background:#e11d48;border:3px solid #fff;box-shadow:0 1px 4px #0008}
+.car-mk{cursor:grab}
+.mapnote{font-size:12px;color:var(--muted);margin:2px 0 4px}.mapnote .moved{color:#b45309;font-weight:700}

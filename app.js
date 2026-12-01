@@ -306,7 +306,7 @@
       const merged = c.acces.filter(a => a.statut !== 'probable' || a.modifie || a.sources.includes('Manuel'));
       const has = a => merged.find(m => m.key === a.key || Data.dist([m.lat, m.lon], [a.lat, a.lon]) < 20);
       let added = 0;
-      for (const a of res.acces) { const m = has(a); if (m) { m.sources = [...new Set([...m.sources, ...a.sources])]; if (!isFinite(m.pk)) m.pk = a.pk; if (a.route && m.key === a.key) m.route = a.route; } else { merged.push(a); added++; } }
+      for (const a of res.acces) { const m = has(a); if (m) { m.sources = [...new Set([...m.sources, ...a.sources])]; if (!isFinite(m.pk)) m.pk = a.pk; if (a.route && m.key === a.key && !(m.route && m.route.manuel) && !m.deplace) m.route = a.route; } else { merged.push(a); added++; } }
       // accès confirmés du référentiel situés dans la zone
       for (const r of ref) {
         const near = Data.nearestOnLines([r.lat, r.lon], res.lines.length ? res.lines : [[[r.lat, r.lon, NaN]]]);
@@ -538,7 +538,7 @@
   };
 
   /* ---------- Fiche accès ---------- */
-  let dlgKey = null, dlgStatut = null, miniMap = null, miniMk = null, miniCar = null, dlgPark = '', phIdx = -1;
+  let dlgKey = null, dlgStatut = null, miniMap = null, miniMk = null, miniCar = null, dlgPos = null, dlgRoutePos = null, dlgPark = '', phIdx = -1;
   const curAcces = () => current && current.acces.find(x => x.key === dlgKey);
   function paintPark() { for (const b of $('dPark').querySelectorAll('button')) b.classList.toggle('on', b.dataset.p === dlgPark); }
   for (const b of $('dPark').querySelectorAll('button')) b.onclick = () => { dlgPark = dlgPark === b.dataset.p ? '' : b.dataset.p; paintPark(); };
@@ -595,10 +595,19 @@
     $('dCode').checked = !!a.code; $('dCodeVal').value = a.code || ''; $('dCodeVal').hidden = !a.code;
     dlgPark = a.parking || ''; paintPark(); paintPhotos(a);
     paintSeg(); $('dlg').returnValue = ''; $('dlg').showModal();
-    if (!miniMap) { miniMap = L.map('dMap', { zoomControl: false, attributionControl: true }); satLayer().addTo(miniMap); miniMk = L.circleMarker([0, 0], { radius: 9, color: '#fff', weight: 3, fillColor: '#e11d48', fillOpacity: 1 }).addTo(miniMap); }
+    if (!miniMap) {
+      miniMap = L.map('dMap', { zoomControl: false, attributionControl: true }); satLayer().addTo(miniMap);
+      miniMk = L.marker([0, 0], { draggable: true, icon: L.divIcon({ className: 'acc-mk', html: '<i></i>', iconSize: [30, 30] }) }).addTo(miniMap);
+      miniMk.on('dragend', () => { const p = miniMk.getLatLng(); dlgPos = [p.lat, p.lng]; $('dMoved').hidden = false; });
+    }
+    dlgPos = null; dlgRoutePos = null; $('dMoved').hidden = true;
     miniMap.invalidateSize(); miniMk.setLatLng([a.lat, a.lon]);
     if (miniCar) { miniCar.remove(); miniCar = null; }
-    if (a.route && Data.dist([a.lat, a.lon], [a.route.lat, a.route.lon]) > 8) { miniCar = L.marker([a.route.lat, a.route.lon], { icon: L.divIcon({ className: 'car-mk', html: '🚗', iconSize: [26, 26] }), interactive: false }).addTo(miniMap); miniMap.fitBounds([[a.lat, a.lon], [a.route.lat, a.route.lon]], { padding: [30, 30], maxZoom: 18 }); }
+    if (a.route) {
+      miniCar = L.marker([a.route.lat, a.route.lon], { draggable: true, icon: L.divIcon({ className: 'car-mk', html: '🚗', iconSize: [30, 30] }) }).addTo(miniMap);
+      miniCar.on('dragend', () => { const p = miniCar.getLatLng(); dlgRoutePos = [p.lat, p.lng]; $('dMoved').hidden = false; });
+    }
+    if (a.route && Data.dist([a.lat, a.lon], [a.route.lat, a.route.lon]) > 8) miniMap.fitBounds([[a.lat, a.lon], [a.route.lat, a.route.lon]], { padding: [30, 30], maxZoom: 18 });
     else miniMap.setView([a.lat, a.lon], 18);
     setTimeout(() => miniMap.invalidateSize(), 100);
   }
@@ -609,6 +618,15 @@
     const a = current.acces.find(x => x.key === dlgKey); if (!a) return;
     a.nom = $('dNom').value.trim() || a.nom; a.commentaire = $('dCom').value.trim(); a.portail = $('dPortail').checked; a.code = $('dCode').checked ? ($('dCodeVal').value.trim() || '?') : ''; a.parking = dlgPark;
     const was = a.statut; a.statut = dlgStatut; a.modifie = true; a.majLe = Date.now();
+    if (dlgPos) { // accès déplacé à la main sur la vue satellite
+      a.lat = +dlgPos[0].toFixed(6); a.lon = +dlgPos[1].toFixed(6); a.deplace = true; delete a.pkOfficiel;
+      if (current.lines && current.lines.length) { const n = Data.nearestOnLines([a.lat, a.lon], current.lines); if (isFinite(n.pk)) a.pk = n.pk; }
+    }
+    if (dlgRoutePos && a.route) { a.route = { ...a.route, lat: +dlgRoutePos[0].toFixed(6), lon: +dlgRoutePos[1].toFixed(6), manuel: true }; }
+    if ((dlgPos || dlgRoutePos) && a.route) { // cap Street View vers l'accès et marche recalculés
+      const d = Data.dist([a.route.lat, a.route.lon], [a.lat, a.lon]);
+      if (d > 3) { const k = Math.cos(a.route.lat * Math.PI / 180); a.route.cap = Math.round((Math.atan2((a.lon - a.route.lon) * k, a.lat - a.route.lat) * 180 / Math.PI + 360) % 360); a.route.aPied = Math.round(d); }
+    }
     if (a.statut === 'confirme') await DB.put('referentiel', { key: a.key, lat: a.lat, lon: a.lon, nom: a.nom, type: a.type, commentaire: a.commentaire, portail: a.portail, code: a.code, parking: a.parking, pk: a.pk, sources: a.sources, statut: 'confirme', ligne: current.ligne, confirmeLe: Date.now() });
     else if (was === 'confirme') await DB.del('referentiel', a.key);
     await save(); render(true); toast('Enregistré');
