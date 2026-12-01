@@ -10,11 +10,13 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="style.css">
+<script>try{if(localStorage.getItem("theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
 </head>
 <body>
 <header class="top">
   <button id="btnBack" class="icon-btn" hidden aria-label="Retour">‹</button>
   <h1 id="title">Accès chantier</h1>
+  <button id="btnTheme" class="icon-btn theme-btn" aria-label="Mode sombre" title="Mode sombre / clair">◐</button>
   <button id="btnDelCh" class="icon-btn trash" hidden aria-label="Supprimer le chantier" title="Supprimer le chantier"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
   <span id="net" class="net" title="Connexion"></span>
 </header>
@@ -80,6 +82,7 @@
       <label>Source<select id="filtersSrc"></select></label>
       <label>PK<select id="filtersPk"></select></label>
     </div>
+    <div class="searchbox"><input id="qAcces" type="search" placeholder="Rechercher un accès (nom ou PK, ex : Gallardon, 71+7)" aria-label="Rechercher un accès" autocomplete="off"></div>
     <div id="accesList" class="list"></div>
   </section>
 </main>
@@ -144,6 +147,7 @@
       <button type="button" id="btnExpCh" class="btn">Exporter le chantier</button>
       <label class="btn">Importer une sauvegarde<input id="fileImpCh" type="file" accept=".json,application/json" hidden></label>
       <button type="button" id="btnOffline" class="btn">Carte hors réseau</button>
+      <button type="button" id="btnDup" class="btn wide">Dupliquer ce chantier</button>
       <label class="btn wide">Importer mon Excel d'accès<input id="fileXls" type="file" accept=".xlsx,.xlsm,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
     </div>
     <p class="meta">« Exporter le chantier » crée un fichier de sauvegarde. « Carte hors réseau » télécharge le plan et le satellite de la zone. « Importer mon Excel » lit les liens Maps / Imajnet de ton tableau : ces accès passent en « Confirmés ».</p>

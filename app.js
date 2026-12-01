@@ -82,7 +82,7 @@
     current = c;
     history[replace ? 'replaceState' : 'pushState'](null, '', '#chantier');
     show('vChantier', c.nom);
-    $('chMsg').textContent = ''; filter = fType = fSrc = fPk = 'tous';
+    $('chMsg').textContent = ''; filter = fType = fSrc = fPk = 'tous'; $('qAcces').value = '';
     $('pkFilter').hidden = c.mode === 'carte'; syncFilterInputs();
     searchId++; searching = false; $('btnSearch').textContent = '↻ Relancer la recherche'; $('btnSearch').classList.remove('busy');
     initMap(); render();
@@ -200,7 +200,7 @@
     const bounds = [];
     const [ca, cb] = [Math.min(c.pkd, c.pkf), Math.max(c.pkd, c.pkf)];
     const cls = pk => pk >= fa && pk <= fb ? 'f' : pk >= ca && pk <= cb ? 'c' : 'x';
-    const STY = { f: { color: '#e11d48', weight: 5 }, c: { color: '#9aa3b2', weight: 5 }, x: { color: '#111', weight: 3 } };
+    const STY = { f: { color: '#e11d48', weight: 5 }, c: { color: '#9aa3b2', weight: 5 }, x: { color: document.documentElement.dataset.theme === 'dark' ? '#e5e7eb' : '#111', weight: 3 } };
     const drawSplit = (pts, halo) => {
       for (const part of c.mode === 'carte' ? [{ k: 'f', pts }] : splitPK(pts, [fa, fb, ca, cb], cls)) {
         const ll = part.pts.map(p => [p[0], p[1]]);
@@ -249,7 +249,10 @@
     const kms = [...new Set(base.map(km))].sort((x, y) => (x === '?') - (y === '?') || x - y);
     if (fPk !== 'tous' && !kms.includes(fPk)) fPk = 'tous';
     chips('filtersPk', fPk, kms, k => k === '?' ? 'sans PK' : `${k} → ${+k + 1}`, k => base.filter(a => (k === 'tous' || km(a) === k) && okS(a) && okT(a) && okR(a)).length, v => fPk = v);
-    const vis = base.filter(a => okS(a) && okT(a) && okR(a) && okK(a));
+    const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const q = norm($('qAcces').value.trim());
+    const okQ = a => !q || norm(a.nom + ' ' + a.type + ' ' + (a.commentaire || '') + ' ' + (a.detail || '')).includes(q) || (isFinite(a.pk) && Data.fmtPK(a.pk).includes(q.replace(/\s/g, '')));
+    const vis = base.filter(a => okS(a) && okT(a) && okR(a) && okK(a) && okQ(a));
     for (const a of vis) {
       L.circleMarker([a.lat, a.lon], { radius: 9, color: '#fff', weight: 2, fillColor: color(a.statut), fillOpacity: 1 }).addTo(layers).on('click', () => openAcces(a.key));
       bounds.push([a.lat, a.lon]);
@@ -441,6 +444,21 @@
     $('editMsg').hidden = true; $('dlgCh').showModal();
   };
   $('chClose').onclick = () => $('dlgCh').close();
+  $('qAcces').oninput = () => render(true);
+  $('btnDup').onclick = async () => {
+    const c = JSON.parse(JSON.stringify(current));
+    c.id = uid(); c.nom = current.nom + ' (copie)'; c.cree = c.maj = Date.now();
+    await DB.put('chantiers', c); $('dlgCh').close(); toast('Chantier dupliqué : modifie son nom et ses PK en appuyant sur le titre.', 5000);
+    openChantier(c.id, true);
+  };
+  const paintTheme = () => { const d = document.documentElement.dataset.theme === 'dark'; $('btnTheme').textContent = d ? '☀' : '◐'; document.querySelector('meta[name=theme-color]').content = d ? '#0f172a' : '#14213d'; };
+  $('btnTheme').onclick = () => {
+    const d = document.documentElement.dataset.theme !== 'dark';
+    if (d) document.documentElement.dataset.theme = 'dark'; else delete document.documentElement.dataset.theme;
+    try { localStorage.setItem('theme', d ? 'dark' : 'light'); } catch (e) {}
+    paintTheme(); if (current) render(true);
+  };
+  paintTheme();
   $('btnInfo').onclick = () => $('dlgInfo').showModal();
   $('infoClose').onclick = () => $('dlgInfo').close();
   $('editCh').onsubmit = async e => {
