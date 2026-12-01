@@ -165,6 +165,8 @@ dialog .minimap,dialog .leaflet-container{touch-action:none}
 .car-mk{font-size:22px;line-height:26px;text-align:center;filter:drop-shadow(0 0 2px #fff)}
 .clear-all{width:100%;margin:16px 0 8px}.clear-txt{font-size:15px;line-height:1.4;margin:10px 0}.clear-btns{display:grid;gap:8px}
 [hidden]{display:none!important}
-.pk-hm{margin:-6px 0 0 -5px;color:#14213d;font:600 10px system-ui,sans-serif;white-space:nowrap;width:auto!important;height:auto!important;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff;display:flex;align-items:center;gap:3px}
-.pk-hm i{display:inline-block;width:7px;height:7px;border-radius:50%;background:#fff;border:2px solid #14213d}
-:root[data-theme=dark] .pk-hm{color:#fff;text-shadow:0 0 2px #000,0 0 3px #000}
+.pk-hm{position:relative;overflow:visible}
+.pk-hm i{position:absolute;left:-1.5px;top:-9px;width:3px;height:18px;background:#14213d;box-shadow:0 0 0 1px #fff;border-radius:1px}
+.pk-hm span{position:absolute;left:9px;top:-7px;color:#14213d;font:600 10px system-ui,sans-serif;white-space:nowrap;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff}
+:root[data-theme=dark] .pk-hm span{color:#fff;text-shadow:0 0 2px #000,0 0 3px #000}:root[data-theme=dark] .pk-hm i{background:#fff;box-shadow:0 0 0 1px #000}
+.links5 a.off,.near a.off{opacity:.35;pointer-events:none;filter:grayscale(1)}

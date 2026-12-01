@@ -239,8 +239,9 @@
       hectoLayer.clearLayers();
       for (let h = Math.ceil(ca * 10); h <= Math.floor(cb * 10); h++) {
         if (h % 10 === 0) continue;
-        const p = pointAtPK(c.lines, h / 10); if (!p) continue;
-        L.marker(p, { icon: L.divIcon({ className: 'pk-hm', html: `<i></i>${Math.floor(h / 10)},${h % 10}`, iconSize: null }), interactive: false }).addTo(hectoLayer);
+        const p = pointAtPK(c.lines, h / 10), p1 = pointAtPK(c.lines, h / 10 - 0.02), p2 = pointAtPK(c.lines, h / 10 + 0.02); if (!p) continue;
+        const a = p1 && p2 ? Math.atan2((p2[1] - p1[1]) * Math.cos(p[0] * Math.PI / 180), p2[0] - p1[0]) * 180 / Math.PI : 0; // cap de la voie
+        L.marker(p, { icon: L.divIcon({ className: 'pk-hm', html: `<i style="transform:rotate(${Math.round(a + 90)}deg)"></i><span>${Math.floor(h / 10)},${h % 10}</span>`, iconSize: [0, 0] }), interactive: false }).addTo(hectoLayer);
       }
       for (const pk of [fa, fb]) { const p = pointAtPK(c.lines, pk); if (p) L.marker(p, { icon: L.divIcon({ className: 'pk-label', html: 'PK ' + Data.fmtPK(pk), iconSize: null }), interactive: false }).addTo(layers); }
     }
@@ -583,7 +584,9 @@
     $('dTitle').textContent = a.nom;
     $('dMeta').textContent = [a.type, isFinite(a.pk) ? 'PK ' + (isFinite(a.pkOfficiel) ? '' : '≈ ') + Data.fmtPK(a.pk) : '', coteOf(a, current) ? 'côté ' + coteOf(a, current) : '', 'Source : ' + a.sources.join(', '), a.detail, a.lat.toFixed(6) + ', ' + a.lon.toFixed(6)].filter(Boolean).join(' · ');
     const l = linksOf(a);
-    $('lView').href = l.view; $('lGo').href = l.go; $('lWaze').href = l.waze; $('lSV').href = l.streetview; $('lImaj').href = l.imajnet;
+    // lien indisponible : bouton grisé et non cliquable
+    const setL = (id, href) => { const e = $(id); if (href) { e.href = href; e.classList.remove('off'); e.removeAttribute('aria-disabled'); } else { e.removeAttribute('href'); e.classList.add('off'); e.setAttribute('aria-disabled', 'true'); } };
+    setL('lView', l.view); setL('lGo', l.go); setL('lWaze', l.waze); setL('lSV', a.sansSV ? '' : l.streetview); setL('lImaj', l.imajnet);
     $('dGarer').textContent = garer(a); $('dGarer').hidden = !a.route;
     // geo: (Android) ouvre Google Maps centré sur l'accès et y cherche le lieu
     const near = q => `geo:${a.lat.toFixed(6)},${a.lon.toFixed(6)}?z=15&q=${encodeURIComponent(q)}`;
