@@ -113,3 +113,7 @@ dialog form{display:grid;gap:12px}
 .info-btn{width:54px;height:auto;min-height:54px;font:700 22px Georgia,serif;color:var(--ink);border-radius:10px}
 ol.info{margin:0;padding-left:20px;font-size:14px;line-height:1.4}ol.info li{margin-bottom:5px}ol.info ul{padding-left:16px;margin:3px 0}
 .seg.base button{font-size:14px;padding:0 4px}
+/* fenêtre ouverte : la page derrière ne défile plus */
+html:has(dialog[open]),body:has(dialog[open]){overflow:hidden}
+dialog{overscroll-behavior:contain}
+dialog .minimap,dialog .leaflet-container{touch-action:none}
