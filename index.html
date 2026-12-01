@@ -62,6 +62,7 @@
   <section id="vChantier" class="view" hidden>
     <div id="chInfo" class="chinfo"></div>
     <button type="button" id="meteo" class="meteo" hidden></button>
+    <button type="button" id="btnDocs" class="btn docs-btn">📎 Documents</button>
     <div class="pkfilter" id="pkFilter">
       <label>Filtre PK début<input id="fPkd" inputmode="text" autocomplete="off"></label>
       <label>Filtre PK fin<input id="fPkf" inputmode="text" autocomplete="off"></label>
@@ -151,8 +152,15 @@
       <button type="button" id="btnDup" class="btn wide">Dupliquer ce chantier</button>
       <label class="btn wide">Importer mon Excel d'accès<input id="fileXls" type="file" accept=".xlsx,.xlsm,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
     </div>
-    <p class="meta">« Exporter le chantier » crée un fichier de sauvegarde. « Carte hors réseau » télécharge le plan et le satellite de la zone. « Importer mon Excel » lit les liens Maps / Imajnet de ton tableau : ces accès passent en « Confirmés ».</p>
+    <p class="meta">« Exporter le chantier » crée un fichier de sauvegarde (avec ses PDF). « Carte hors réseau » télécharge le plan et le satellite de la zone. « Importer mon Excel » lit les liens Maps / Imajnet de ton tableau : ces accès passent en « Confirmés ».</p>
   </form>
+</dialog>
+<dialog id="dlgDocs" class="fiche-dlg">
+  <div class="fiche">
+    <div class="fhead"><h3>Documents du chantier</h3><label class="ico save" title="Ajouter un PDF" aria-label="Ajouter un PDF"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><input id="docIn" type="file" accept="application/pdf,.pdf" multiple hidden></label><button type="button" id="docsClose" class="ico close" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div id="docList" class="doclist"></div>
+    <p class="meta">Les PDF sont copiés dans l'appli : ils restent lisibles sans réseau et partent avec « Exporter le chantier ».</p>
+  </div>
 </dialog>
 <dialog id="dlgMeteo" class="fiche-dlg">
   <div class="fiche">

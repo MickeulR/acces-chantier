@@ -5,8 +5,8 @@
   const DB = (() => {
     let dbp;
     const open = () => dbp || (dbp = new Promise((res, rej) => {
-      const r = indexedDB.open('acces-chantier', 1);
-      r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('chantiers', { keyPath: 'id' }); d.createObjectStore('referentiel', { keyPath: 'key' }); };
+      const r = indexedDB.open('acces-chantier', 2);
+      r.onupgradeneeded = () => { const d = r.result; for (const [n, k] of [['chantiers', 'id'], ['referentiel', 'key'], ['docs', 'id']]) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: k }); };
       r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
     }));
     const tx = async (store, mode, fn) => { const d = await open(); return new Promise((res, rej) => { const t = d.transaction(store, mode); const s = t.objectStore(store); const out = fn(s); t.oncomplete = () => res(out && out.result !== undefined ? out.result : out); t.onerror = () => rej(t.error); }); };
@@ -86,7 +86,7 @@
     $('pkFilter').hidden = c.mode === 'carte'; syncFilterInputs();
     searchId++; searching = false; $('btnSearch').textContent = '↻ Relancer la recherche'; $('btnSearch').classList.remove('busy');
     initMap(); render();
-    paintMeteo(); majMeteo();
+    paintMeteo(); majMeteo(); paintDocsBtn();
     if (!c.majRecherche) runSearch(); // recherche jamais terminée (appli fermée pendant la recherche…)
   }
 
@@ -321,6 +321,42 @@
     if (document.visibilityState === 'visible' && searching && current && Date.now() - lastProgress > 15000) runSearch(true);
   });
 
+  /* ---------- Documents PDF du chantier (gardés dans l'appli, lisibles hors réseau) ---------- */
+  const docsOf = async id => (await DB.all('docs')).filter(d => d.ch === id).sort((a, b) => a.ajout - b.ajout);
+  const taille = n => n > 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(n / 1e3)) + ' ko';
+  async function paintDocsBtn() { const n = current ? (await docsOf(current.id)).length : 0; $('btnDocs').textContent = '📎 Documents' + (n ? ` (${n})` : ''); }
+  async function paintDocs() {
+    const list = await docsOf(current.id), box = $('docList');
+    box.innerHTML = list.length ? '' : '<div class="vide">Aucun PDF. Appuie sur + pour en ajouter un depuis ton téléphone.</div>';
+    for (const d of list) {
+      const row = document.createElement('div'); row.className = 'doc';
+      row.innerHTML = `<div class="dn">📄 ${esc(d.nom)}<small>${taille(d.taille)} · ajouté le ${fmtDate(d.ajout)}</small></div><button type="button" class="btn">Ouvrir</button><button type="button" class="btn danger">Retirer</button>`;
+      const [bo, br] = row.querySelectorAll('button');
+      bo.onclick = () => { const u = URL.createObjectURL(d.blob); const a = document.createElement('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 120000); };
+      br.onclick = async () => {
+        if (br.dataset.armed !== '1') { br.dataset.armed = '1'; br.textContent = 'Confirmer'; setTimeout(() => { br.dataset.armed = ''; br.textContent = 'Retirer'; }, 4000); return; }
+        await DB.del('docs', d.id); toast('PDF retiré du chantier'); paintDocs(); paintDocsBtn();
+      };
+      box.appendChild(row);
+    }
+  }
+  $('btnDocs').onclick = async () => { await paintDocs(); $('dlgDocs').showModal(); };
+  $('docsClose').onclick = () => $('dlgDocs').close();
+  $('docIn').onchange = async e => {
+    const files = [...e.target.files]; e.target.value = '';
+    let n = 0;
+    for (const f of files) {
+      if (!/pdf$/i.test(f.type) && !/\.pdf$/i.test(f.name)) { toast(f.name + " n'est pas un PDF."); continue; }
+      const blob = new Blob([await f.arrayBuffer()], { type: 'application/pdf' });
+      await DB.put('docs', { id: uid(), ch: current.id, nom: f.name, taille: f.size, ajout: Date.now(), blob }); n++;
+    }
+    if (n) toast(n > 1 ? `${n} PDF ajoutés` : 'PDF ajouté');
+    paintDocs(); paintDocsBtn();
+  };
+  const blobToData = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
+  const docsExport = async list => Promise.all(list.map(async d => ({ id: d.id, ch: d.ch, nom: d.nom, taille: d.taille, ajout: d.ajout, data: await blobToData(d.blob) })));
+  const docsImport = async list => { for (const d of list || []) { const blob = await (await fetch(d.data)).blob(); await DB.put('docs', { id: d.id, ch: d.ch, nom: d.nom, taille: d.taille, ajout: d.ajout, blob: new Blob([blob], { type: 'application/pdf' }) }); } };
+
   /* ---------- Météo : 3 sources via Open-Meteo (Météo-France AROME/ARPEGE, ICON allemand, ECMWF européen) ---------- */
   const OM = 'https://api.open-meteo.com/v1/forecast?';
   const SOURCES = [{ id: 'meteofrance_seamless', nom: 'Météo-France', court: 'Météo-Fr.' }, { id: 'icon_seamless', nom: 'ICON (Allemagne)', court: 'ICON' }, { id: 'ecmwf_ifs025', nom: 'ECMWF (Europe)', court: 'ECMWF' }];
@@ -554,6 +590,7 @@
     const b = $('btnDelCh');
     if (b.dataset.armed !== '1') { b.dataset.armed = '1'; toast('Appuie encore sur la corbeille pour supprimer ce chantier.', 4000); setTimeout(() => b.dataset.armed = '', 4000); return; }
     b.dataset.armed = '';
+    for (const d of await docsOf(current.id)) await DB.del('docs', d.id);
     await DB.del('chantiers', current.id); toast('Chantier supprimé'); home();
   };
   $('title').onclick = () => {
@@ -615,8 +652,8 @@
     btn.disabled = false; btn.textContent = 'Télécharger la carte pour le hors réseau';
     toast(ko ? `Carte téléchargée (${ko} morceaux manquants).` : 'Carte de la zone disponible hors réseau (plan et satellite).', 5000);
   };
-  $('btnExpCh').onclick = () => {
-    const data = { app: 'acces-chantier', version: 1, date: new Date().toISOString(), chantiers: [current], referentiel: [] };
+  $('btnExpCh').onclick = async () => {
+    const data = { app: 'acces-chantier', version: 1, date: new Date().toISOString(), chantiers: [current], referentiel: [], docs: await docsExport(await docsOf(current.id)) };
     download('chantier-' + current.nom.replace(/[^\w\- ]+/g, '_') + '.json', JSON.stringify(data), 'application/json');
   };
   $('fileImpCh').onchange = e => restoreFile(e, true);
@@ -678,7 +715,7 @@
     } catch (err) { toast('Import Excel impossible : ' + err.message, 6000); }
   };
   $('btnBackup').onclick = async () => {
-    const data = { app: 'acces-chantier', version: 1, date: new Date().toISOString(), chantiers: await DB.all('chantiers'), referentiel: await DB.all('referentiel') };
+    const data = { app: 'acces-chantier', version: 1, date: new Date().toISOString(), chantiers: await DB.all('chantiers'), referentiel: await DB.all('referentiel'), docs: await docsExport(await DB.all('docs')) };
     download('sauvegarde-acces-chantier-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(data), 'application/json');
   };
   $('fileRestore').onchange = e => restoreFile(e);
@@ -689,7 +726,8 @@
       if (d.app !== 'acces-chantier') throw new Error('fichier non reconnu');
       for (const c of d.chantiers || []) await DB.put('chantiers', c);
       for (const r of d.referentiel || []) await DB.put('referentiel', r);
-      toast(`Importé : ${(d.chantiers || []).length} chantier(s), ${(d.referentiel || []).length} accès confirmé(s).`, 5000);
+      await docsImport(d.docs);
+      toast(`Importé : ${(d.chantiers || []).length} chantier(s), ${(d.referentiel || []).length} accès confirmé(s)${d.docs && d.docs.length ? `, ${d.docs.length} PDF` : ''}.`, 5000);
       if (fromCh) $('dlgCh').close();
       home();
     } catch (err) { toast('Import impossible : ' + err.message, 5000); }

@@ -154,3 +154,9 @@ dialog .minimap,dialog .leaflet-container{touch-action:none}
 .mday{font-size:14px;padding:6px 0;border-bottom:1px solid var(--line)}
 #mBody{max-height:calc(100dvh - 140px);overflow:auto}
 .mtab td{white-space:nowrap}.mtab .mi{font-size:16px;margin-right:2px}.mtab .rain{color:#2563eb;font-weight:600;margin-right:3px}
+.docs-btn{width:100%;min-height:42px;margin:0 0 8px;font-size:15px}
+.doclist{margin:8px 0;max-height:calc(100dvh - 170px);overflow:auto}
+.doc{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.doc .dn{flex:1;min-width:0;font-size:15px;overflow-wrap:anywhere}.doc .dn small{display:block;color:var(--muted);font-size:12px}
+.doc .btn{min-height:40px;padding:6px 10px;font-size:14px}
+.doclist .vide{color:var(--muted);font-size:14px;padding:10px 0}
