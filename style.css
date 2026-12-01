@@ -160,3 +160,4 @@ dialog .minimap,dialog .leaflet-container{touch-action:none}
 .doc .dn{flex:1;min-width:0;font-size:15px;overflow-wrap:anywhere}.doc .dn small{display:block;color:var(--muted);font-size:12px}
 .doc .btn{min-height:40px;padding:6px 10px;font-size:14px}
 .doclist .vide{color:var(--muted);font-size:14px;padding:10px 0}
+.mjours{margin:8px 0 4px}.mjours button.on{background:var(--ink);color:#fff}:root[data-theme=dark] .mjours button.on{background:#3b5bdb}

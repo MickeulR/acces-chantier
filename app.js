@@ -332,7 +332,7 @@
       const row = document.createElement('div'); row.className = 'doc';
       row.innerHTML = `<div class="dn">📄 ${esc(d.nom)}<small>${taille(d.taille)} · ajouté le ${fmtDate(d.ajout)}</small></div><button type="button" class="btn">Ouvrir</button><button type="button" class="btn danger">Retirer</button>`;
       const [bo, br] = row.querySelectorAll('button');
-      bo.onclick = () => { const u = URL.createObjectURL(d.blob); const a = document.createElement('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 120000); };
+      bo.onclick = () => { const u = URL.createObjectURL(d.blob); const a = document.createElement('a'); a.href = u; a.download = d.nom; toast('PDF envoyé à ton lecteur : appuie sur « Ouvrir » si Android le demande.', 5000); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 120000); };
       br.onclick = async () => {
         if (br.dataset.armed !== '1') { br.dataset.armed = '1'; br.textContent = 'Confirmer'; setTimeout(() => { br.dataset.armed = ''; br.textContent = 'Retirer'; }, 4000); return; }
         await DB.del('docs', d.id); toast('PDF retiré du chantier'); paintDocs(); paintDocsBtn();
@@ -452,27 +452,32 @@
   }
   setInterval(() => { if (document.visibilityState === 'visible' && current && !$('vChantier').hidden) majMeteo(); }, 5 * 60e3);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && current && !$('vChantier').hidden) majMeteo(); });
-  $('meteo').onclick = () => {
+  function paintMeteoJour(jour) {
     const m = current && current.meteo; if (!m || !m.src) return;
     const { today, hnow } = nowKeys();
     const idx = SOURCES.map((s, i) => i).filter(i => m.src[i]);
-    const nomJour = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+    const jours = [...new Set(idx.flatMap(i => m.src[i].map(x => x.t.slice(0, 10))))].filter(d => d >= today).slice(0, 3);
+    if (!jours.includes(jour)) jour = jours[0];
+    const lib = (d, k) => k === 0 && d === today ? "Aujourd'hui" : k === 1 ? 'Demain' : new Date(d + 'T12:00').toLocaleDateString('fr-FR', { weekday: 'long' }).replace(/^./, c => c.toUpperCase());
     const cell = x => x ? `<span class="mi">${icone(x)}</span>${x.pluie >= 0.1 ? `<span class="rain">${mm(x.pluie)}</span>` : ''} ${Math.round(x.temp)}°` : '–';
-    let html = '';
-    const r0 = resumeJour(m, today, hnow);
-    if (r0) {
-      const heures = [...new Set(idx.flatMap(i => m.src[i].filter(x => x.t.slice(0, 10) === today && x.t >= hnow).map(x => x.t)))].sort();
-      html += `<div class="mday"><b>Aujourd'hui</b> · pire scénario : ${phrase(r0).join(' · ')}${r0.lever ? ` · 🌅 ${r0.lever} → ${r0.coucher}` : ''}</div>`;
+    const depuis = jour === today ? hnow : null;
+    let html = `<div class="seg mjours">${jours.map((d, k) => `<button type="button" data-j="${d}" class="${d === jour ? 'on' : ''}">${lib(d, k)}</button>`).join('')}</div>`;
+    const r = resumeJour(m, jour, depuis);
+    if (r) {
+      const heures = [...new Set(idx.flatMap(i => m.src[i].filter(x => x.t.slice(0, 10) === jour && (!depuis || x.t >= depuis)).map(x => x.t)))].sort();
+      html += `<div class="mday"><b>${esc(new Date(jour + 'T12:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))}</b> · pire scénario<br>🌡 ${Math.round(r.tmin)}° → ${Math.round(r.tmax)}° · ${phrase(r).join(' · ')}${r.lever ? ` · 🌅 ${r.lever} → ${r.coucher}` : ''}</div>`;
       html += `<table class="mtab"><tr><th>Heure</th>${idx.map(i => `<th>${SOURCES[i].court}</th>`).join('')}</tr>` +
         heures.map(t => `<tr class="${t === hnow ? 'now' : ''}"><td>${heure(t)} h</td>${idx.map(i => `<td>${cell(m.src[i].find(x => x.t === t))}</td>`).join('')}</tr>`).join('') + '</table>';
     }
-    for (const d of [...new Set(idx.flatMap(i => m.src[i].map(x => x.t.slice(0, 10))))].filter(d => d > today).slice(0, 2)) {
-      const r = resumeJour(m, d); if (!r) continue;
-      html += `<div class="mday"><b>${esc(nomJour(d))}</b> · pire scénario<br>🌡 ${Math.round(r.tmin)}° → ${Math.round(r.tmax)}° · ${phrase(r).join(' · ')}${r.lever ? ` · 🌅 ${r.lever} → ${r.coucher}` : ''}</div>`;
-    }
     $('mBody').innerHTML = html;
+    for (const bt of $('mBody').querySelectorAll('[data-j]')) bt.onclick = () => paintMeteoJour(bt.dataset.j);
     $('mMeta').innerHTML = `🌧 pluie en mm sur l'heure · ${ICO.brouillard} brouillard (moins de 1 km) · ${ICO.brume} brume (1 à 5 km). (2/3) = nombre de sources d'accord. Sources : ${idx.map(i => SOURCES[i].nom).join(', ')}, via Open-Meteo. Mise à jour ${fmtDate(m.le)}${navigator.onLine ? '' : ' (hors connexion)'}.`;
-    $('dlgMeteo').showModal();
+  }
+  $('meteo').onclick = () => {
+    const m = current && current.meteo; if (!m || !m.src) return;
+    const { now, today } = nowKeys(); let j = today;
+    if (now.getHours() >= 20) { const d = new Date(now); d.setDate(d.getDate() + 1); j = jourIso(d); }
+    paintMeteoJour(j); $('dlgMeteo').showModal();
   };
   $('meteoClose').onclick = () => $('dlgMeteo').close();
 
