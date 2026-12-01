@@ -258,14 +258,15 @@
     // filtres
     const cat = a => /Excel/.test(a.type) ? 'Autre' : /Passage à niveau/.test(a.type) ? 'PN' : /Chemin|Voie de service/.test(a.type) ? 'Chemin' : /^Route/.test(a.type) ? 'Pont / route' : 'Autre';
     const base = c.acces.filter(inF);
-    const okS = a => filter === 'tous' || a.statut === filter, okT = a => fType === 'tous' || cat(a) === fType, okR = a => fSrc === 'tous' || a.sources.includes(fSrc);
+    const stOk = (k, a) => k === 'tous' || (k.startsWith('sans:') ? a.statut !== k.slice(5) : a.statut === k);
+    const okS = a => stOk(filter, a), okT = a => fType === 'tous' || cat(a) === fType, okR = a => fSrc === 'tous' || a.sources.includes(fSrc);
     const km = a => isFinite(a.pk) ? String(Math.floor(a.pk)) : '?', okK = a => fPk === 'tous' || km(a) === fPk;
     const chips = (id, cur, vals, label, count, set) => {
       $(id).innerHTML = ['tous', ...vals].map(k => `<option value="${esc(k)}"${cur === k ? ' selected' : ''}>${k === 'tous' ? 'Tous' : esc(label(k))} (${count(k)})</option>`).join('');
       $(id).onchange = () => { set($(id).value); render(true); };
     };
     const SRC = { OSM: 'OpenStreetMap', SNCF: 'SNCF Open Data', Manuel: 'Ajout manuel', 'Référentiel': 'Mes accès confirmés', Excel: 'Mon Excel' };
-    chips('filters', filter, Object.keys(STATUT), k => STATUT[k], k => base.filter(a => (k === 'tous' || a.statut === k) && okT(a) && okR(a) && okK(a)).length, v => filter = v);
+    chips('filters', filter, [...Object.keys(STATUT), ...Object.keys(STATUT).map(k => 'sans:' + k)], k => k.startsWith('sans:') ? `Sans « ${STATUT[k.slice(5)]} »` : STATUT[k], k => base.filter(a => stOk(k, a) && okT(a) && okR(a) && okK(a)).length, v => filter = v);
     chips('filtersType', fType, ['PN', 'Chemin', 'Pont / route', 'Autre'], k => k, k => base.filter(a => (k === 'tous' || cat(a) === k) && okS(a) && okR(a) && okK(a)).length, v => fType = v);
     const srcs = [...new Set(c.acces.flatMap(a => a.sources))];
     chips('filtersSrc', fSrc, srcs, k => SRC[k] || k, k => base.filter(a => (k === 'tous' || a.sources.includes(k)) && okS(a) && okT(a) && okK(a)).length, v => fSrc = v);
