@@ -7,11 +7,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
       - run: |
-          curl -sfL https://raw.githubusercontent.com/nicolaswurtz/extras-opendata-sncf-reseau/master/pks.csv.zip -o /tmp/pks.zip && unzip -o /tmp/pks.zip -d /tmp
-          python3 tools/pk-split.py /tmp/pks.csv; du -sh data/pk; ls data/pk | wc -l; ls -la data/pk/420000.json
-          node tools/eval-pk.js 420000
-          node tools/eval-pk.js 570000 | tail -2
-          node tools/eval-pk.js 1000 | tail -2
+          python3 tools/panoramax.py 1.46,48.44,1.61,48.59 || true
+          curl -s "https://graph.mapillary.com/images?bbox=1.59,48.57,1.60,48.58&limit=1" | head -c 200; echo
+          gzip -9 panoramax.json
+          git config user.name bot; git config user.email bot@users.noreply.github.com
+          git checkout --orphan dump-pano; git rm -rfq --cached .; git add panoramax.json.gz; git commit -qm dump; git push -f origin dump-pano
