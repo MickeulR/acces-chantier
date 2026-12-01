@@ -351,7 +351,7 @@ way["highway"~"^(primary|secondary|tertiary|unclassified|residential|living_stre
           const sous = (t.tunnel && t.tunnel !== 'no') || r.bridge || (+t.layer < 0);
           const sur = (t.bridge && t.bridge !== 'no') || r.tunnel || (+t.layer > 0);
           const type = sous ? 'Route sous la voie (pont-rail)' : sur ? 'Route sur la voie (pont-route)' : 'Route croisant la voie';
-          out.push({ key: 'osmw:' + h.id, lat: x[0], lon: x[1], type, nom: nom ? type.split(' (')[0] + ' — ' + nom : type, detail: t.maxheight ? 'hauteur max ' + t.maxheight + ' m' : '', sources: ['OSM'], statut: 'probable' });
+          out.push({ key: 'osmw:' + h.id, lat: x[0], lon: x[1], type, nom: nom ? type.split(' (')[0] + ' — ' + nom : type, detail: t.maxheight ? 'hauteur max ' + t.maxheight + ' m' : '', sources: ['OSM'], statut: 'averifier' });
           break;
         }
         if (crossed) break;
@@ -367,7 +367,7 @@ way["highway"~"^(primary|secondary|tertiary|unclassified|residential|living_stre
       else if (/^(unclassified|residential|tertiary|secondary|primary|living_street)$/.test(hw) && best.d <= 40) type = 'Route longeant la voie';
       if (type && !taken(best.p)) {
         const det = [t.access ? 'accès : ' + t.access : '', t.surface ? 'revêtement : ' + t.surface : '', 'à ' + Math.round(best.d) + ' m du rail'].filter(Boolean).join(' · ');
-        out.push({ key: 'osmw:' + h.id, lat: best.p[0], lon: best.p[1], type, nom: nom ? type.replace(/ (jusqu'à|longeant) la voie/, '') + ' — ' + nom : type, detail: det, sources: ['OSM'], statut: 'probable' });
+        out.push({ key: 'osmw:' + h.id, lat: best.p[0], lon: best.p[1], type, nom: nom ? type.replace(/ (jusqu'à|longeant) la voie/, '') + ' — ' + nom : type, detail: det, sources: ['OSM'], statut: 'averifier' });
       }
     }
     return out;
@@ -443,7 +443,7 @@ way["highway"~"^(primary|secondary|tertiary|unclassified|residential|living_stre
     if (t['crossing:barrier']) det.push('barrières : ' + t['crossing:barrier']);
     if (t.access) det.push('accès : ' + t.access);
     if (t.operator) det.push(t.operator);
-    return { key: 'osm:' + el.id, lat: el.lat, lon: el.lon, type, nom, detail: det.join(' · '), sources: ['OSM'], statut: 'probable' };
+    return { key: 'osm:' + el.id, lat: el.lat, lon: el.lon, type, nom, detail: det.join(' · '), sources: ['OSM'], statut: 'averifier' };
   }
 
   /* Recherche par ligne + PK */
@@ -499,7 +499,7 @@ way["highway"~"^(primary|secondary|tertiary|unclassified|residential|living_stre
         if (near.nom === 'Passage à niveau' || /^Passage à niveau/.test(near.nom)) near.nom = label;
         if (pn.type) near.detail = [near.detail, pn.type].filter(Boolean).join(' · ');
       } else {
-        found.push({ key: 'sncfpn:' + (pn.num || pn.pk), lat: pn.lat, lon: pn.lon, type: 'Passage à niveau', nom: label, detail: pn.type || '', sources: ['SNCF'], statut: 'probable', pkOfficiel: pn.pk });
+        found.push({ key: 'sncfpn:' + (pn.num || pn.pk), lat: pn.lat, lon: pn.lon, type: 'Passage à niveau', nom: label, detail: pn.type || '', sources: ['SNCF'], statut: 'averifier', pkOfficiel: pn.pk });
       }
     }
     for (const f of roadsToAcces(osm, found)) if (!found.some(x => x.key === f.key)) found.push(f);
@@ -510,7 +510,7 @@ way["highway"~"^(primary|secondary|tertiary|unclassified|residential|living_stre
       const near = found.filter(f => /^Route (sur|croisant)/.test(f.type)).map(f => [dist([f.lat, f.lon], [pr.lat, pr.lon]), f]).sort((x, y) => x[0] - y[0])[0];
       const label = 'Pont-route' + (pr.nom ? ' ' + pr.nom : '') + (pr.obstacle ? ' (' + pr.obstacle + ')' : '');
       if (near && near[0] < 120) { const f = near[1]; f.sources.push('SNCF'); f.pkOfficiel = pr.pk; f.nom = label; f.type = 'Route sur la voie (pont-route)'; }
-      else found.push({ key: 'sncfpr:' + pr.pk, lat: pr.lat, lon: pr.lon, type: 'Route sur la voie (pont-route)', nom: label, detail: 'pont-route SNCF', sources: ['SNCF'], statut: 'probable', pkOfficiel: pr.pk });
+      else found.push({ key: 'sncfpr:' + pr.pk, lat: pr.lat, lon: pr.lon, type: 'Route sur la voie (pont-route)', nom: label, detail: 'pont-route SNCF', sources: ['SNCF'], statut: 'averifier', pkOfficiel: pr.pk });
     }
     const uniq = thin(dedupe(found));
     found.length = 0; found.push(...uniq);

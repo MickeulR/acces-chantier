@@ -77,6 +77,16 @@
   };
 
   /* ---------- Chantier ---------- */
+  // accès trouvé automatiquement et jamais touché par l'utilisateur
+  const estAuto = a => a.statut !== 'confirme' && !a.modifie && !a.deplace && !(a.sources || []).some(x => x === 'Manuel' || x === 'Excel' || x === 'Référentiel');
+  // Mise à jour : les accès automatiques passent de « Probable » à « À vérifier »
+  async function migrerStatuts() {
+    for (const c of await DB.all('chantiers')) {
+      if (c.migAverifier) continue;
+      for (const a of c.acces || []) if (a.statut === 'probable' && estAuto(a)) a.statut = 'averifier';
+      c.migAverifier = 1; await DB.put('chantiers', c);
+    }
+  }
   async function openChantier(id, replace) {
     const c = (await DB.all('chantiers')).find(x => x.id === id); if (!c) return home();
     current = c;
@@ -303,7 +313,7 @@
       if (!wanted()) return; // une recherche plus récente a pris le relais
       // fusion : on garde le travail de l'utilisateur
       const ref = await DB.all('referentiel');
-      const merged = c.acces.filter(a => a.statut !== 'probable' || a.modifie || a.sources.includes('Manuel'));
+      const merged = c.acces.filter(a => !estAuto(a));
       const has = a => merged.find(m => m.key === a.key || Data.dist([m.lat, m.lon], [a.lat, a.lon]) < 20);
       let added = 0;
       for (const a of res.acces) { const m = has(a); if (m) { m.sources = [...new Set([...m.sources, ...a.sources])]; if (!isFinite(m.pk)) m.pk = a.pk; if (a.route && m.key === a.key && !(m.route && m.route.manuel) && !m.deplace) m.route = a.route; } else { merged.push(a); added++; } }
@@ -317,7 +327,7 @@
       }
       c.acces = merged; c.lines = res.lines; c.contexte = res.contexte || []; c.voies = res.voies || []; c.poteaux = res.poteaux || []; c.nomLigne = res.nomLigne || c.nomLigne; c.majRecherche = Date.now();
       await save(); render(); majMeteo();
-      msg.textContent = `${res.acces.length} accès trouvés (${added} nouveaux). Ce sont des accès probables, à vérifier.` + (res.pnCount === 0 && !res.hecto && c.mode !== 'carte' ? '\n(Aucun passage à niveau SNCF trouvé pour cette ligne : PK estimés d\'après le tracé.)' : '');
+      msg.textContent = `${res.acces.length} accès trouvés (${added} nouveaux). Ils sont « À vérifier » : ce ne sont pas des accès autorisés.` + (res.pnCount === 0 && !res.hecto && c.mode !== 'carte' ? '\n(Aucun passage à niveau SNCF trouvé pour cette ligne : PK estimés d\'après le tracé.)' : '');
     } catch (e) {
       if (e.cancelled || !wanted()) return;
       msg.className = 'msg err';
@@ -831,5 +841,5 @@
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
-  home();
+  migrerStatuts().catch(() => {}).then(() => home());
 }
