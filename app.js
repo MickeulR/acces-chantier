@@ -267,8 +267,8 @@
     const SRC = { OSM: 'OpenStreetMap', SNCF: 'SNCF Open Data', Manuel: 'Ajout manuel', 'Référentiel': 'Mes accès confirmés', Excel: 'Mon Excel' };
     // statuts : un bouton afficher / masquer par statut, combinables, plus « Tout »
     const nSt = k => base.filter(a => a.statut === k && okT(a) && okR(a) && okK(a)).length;
-    $('filters').innerHTML = `<span>Statut</span><button type="button" data-st="tout" class="${hideSt.size ? '' : 'on'}">Tout</button>` +
-      Object.keys(STATUT).map(k => `<button type="button" data-st="${k}" class="st-${k} ${hideSt.has(k) ? 'off' : 'on'}" aria-pressed="${!hideSt.has(k)}">${hideSt.has(k) ? '' : '✓ '}${STATUT[k]} (${nSt(k)})</button>`).join('');
+    $('filters').innerHTML = `<button type="button" data-st="tout" class="${hideSt.size ? '' : 'on'}">Tout</button>` +
+      Object.keys(STATUT).map(k => `<button type="button" data-st="${k}" class="st-${k} ${hideSt.has(k) ? 'off' : 'on'}" aria-pressed="${!hideSt.has(k)}">${STATUT[k]}&nbsp;<small>${nSt(k)}</small></button>`).join('');
     for (const b of $('filters').querySelectorAll('button')) b.onclick = () => { const k = b.dataset.st; if (k === 'tout') hideSt.clear(); else if (hideSt.has(k)) hideSt.delete(k); else hideSt.add(k); render(true); };
     chips('filtersType', fType, ['PN', 'Chemin', 'Pont / route', 'Autre'], k => k, k => base.filter(a => (k === 'tous' || cat(a) === k) && okS(a) && okR(a) && okK(a)).length, v => fType = v);
     const srcs = [...new Set(c.acces.flatMap(a => a.sources))];
