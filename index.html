@@ -102,7 +102,7 @@
     <p id="dMeta" class="meta"></p>
     <p id="dGarer" class="garer" hidden></p>
     <div id="dMap" class="minimap"></div>
-    <p class="mapnote"><span id="dMoved" class="moved" hidden>Position modifiée : appuie sur la disquette pour l'enregistrer. </span>Fais glisser le point rouge ou la 🚗 pour les déplacer.</p>
+    <p id="dMoved" class="mapnote moved" hidden>Position modifiée : appuie sur la disquette pour l'enregistrer.</p>
     <div class="links5">
       <a id="lView" class="btn" target="_blank" rel="noopener">Voir<small>Maps</small></a>
       <a id="lSV" class="btn" target="_blank" rel="noopener">Street<small>View</small></a>
@@ -117,14 +117,9 @@
       <label class="check"><input type="checkbox" id="dCode"> Code</label>
       <input id="dCodeVal" placeholder="Code" aria-label="Code" hidden>
     </div>
-    <div class="frow park"><span>Stationnement</span><div class="seg" id="dPark"><button type="button" data-p="facile">Facile</button><button type="button" data-p="difficile">Difficile</button></div></div>
+    <div class="frow park"><select id="dStatut" aria-label="Statut"><option value="confirme">Confirmé</option><option value="probable">Probable</option><option value="averifier">À vérifier</option></select><span>Garer</span><div class="seg" id="dPark"><button type="button" data-p="facile">Facile</button><button type="button" data-p="difficile">Difficile</button></div></div>
     <textarea id="dCom" rows="2" placeholder="Commentaire (clé, consignes…)" aria-label="Commentaire"></textarea>
-    <div class="seg" id="dStatut">
-      <button type="button" data-s="confirme">Confirmé</button>
-      <button type="button" data-s="probable">Probable</button>
-      <button type="button" data-s="averifier">À vérifier</button>
-    </div>
-    <div class="photos"><div id="dPhotos" class="thumbs"></div><label class="btn addph">+ Photo<input id="dPhotoIn" type="file" accept="image/*" capture="environment" hidden></label></div>
+    <div class="photos" id="dPhotosRow" hidden><div id="dPhotos" class="thumbs"></div></div>
     <button type="button" id="dDel" class="linkdanger">Retirer cet accès du chantier</button>
   </form>
 </dialog>
@@ -157,6 +152,17 @@
     </div>
     <p class="meta">« Exporter le chantier » crée un fichier de sauvegarde (avec ses PDF). « Carte hors réseau » télécharge le plan et le satellite de la zone. « Importer mon Excel » lit les liens Maps / Imajnet de ton tableau : ces accès passent en « Confirmés ».</p>
   </form>
+</dialog>
+<dialog id="dlgShare" class="fiche-dlg">
+  <div class="fiche">
+    <div class="fhead"><h3>Partager l'accès</h3><button type="button" id="shClose" class="ico close" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <p class="meta" id="shInfo"></p>
+    <div class="clear-btns">
+      <button type="button" class="btn wide" data-sh="adresse">📍 L'adresse</button>
+      <button type="button" class="btn primary wide" data-sh="maps">🚗 Lien Google Maps pour y aller</button>
+      <button type="button" class="btn primary wide" data-sh="waze">🚗 Lien Waze pour y aller</button>
+    </div>
+  </div>
 </dialog>
 <dialog id="dlgClear" class="fiche-dlg">
   <div class="fiche">

@@ -538,12 +538,13 @@
   };
 
   /* ---------- Fiche accès ---------- */
-  let dlgKey = null, dlgStatut = null, miniMap = null, miniMk = null, miniCar = null, dlgPos = null, dlgRoutePos = null, dlgPark = '', phIdx = -1;
+  let dlgKey = null, dlgStatut = null, miniMap = null, miniMk = null, miniCar = null, dlgPos = null, dlgRoutePos = null, moveWhat = 'acc', dlgPark = '', phIdx = -1;
   const curAcces = () => current && current.acces.find(x => x.key === dlgKey);
   function paintPark() { for (const b of $('dPark').querySelectorAll('button')) b.classList.toggle('on', b.dataset.p === dlgPark); }
   for (const b of $('dPark').querySelectorAll('button')) b.onclick = () => { dlgPark = dlgPark === b.dataset.p ? '' : b.dataset.p; paintPark(); };
   $('dCode').onchange = () => { $('dCodeVal').hidden = !$('dCode').checked; if ($('dCode').checked) $('dCodeVal').focus(); };
   function paintPhotos(a) {
+    $('dPhotosRow').hidden = !(a.photos && a.photos.length);
     $('dPhotos').innerHTML = (a.photos || []).map((p, i) => `<img src="${p}" data-i="${i}" alt="Photo ${i + 1}">`).join('');
     for (const im of $('dPhotos').querySelectorAll('img')) im.onclick = () => { phIdx = +im.dataset.i; $('phImg').src = im.src; $('dlgPhoto').showModal(); };
   }
@@ -555,16 +556,32 @@
       URL.revokeObjectURL(img.src); res(cv.toDataURL('image/jpeg', 0.72));
     }; img.onerror = rej; img.src = URL.createObjectURL(file);
   });
-  $('dPhotoIn').onchange = async e => {
-    const a = curAcces(), f = e.target.files[0]; e.target.value = ''; if (!a || !f) return;
-    try { (a.photos = a.photos || []).push(await shrink(f)); a.modifie = true; await save(); paintPhotos(a); toast('Photo ajoutée'); } catch (err) { toast('Photo illisible'); }
-  };
-  $('dShare').onclick = async () => {
+
+  // Partager : l'adresse, ou un lien Maps / Waze pour y aller en voiture
+  $('dShare').onclick = () => { const a = curAcces(); if (!a) return; $('shInfo').textContent = a.nom + (isFinite(a.pk) ? ' · PK ' + Data.fmtPK(a.pk) : ''); $('dlgShare').showModal(); };
+  $('shClose').onclick = () => $('dlgShare').close();
+  async function adresseDe(lat, lon) {
+    try {
+      const j = await Data.getJSON(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&zoom=18&addressdetails=1&accept-language=fr`, {}, 10000);
+      const d = j.address || {};
+      const rue = [d.house_number, d.road || d.hamlet || d.locality].filter(Boolean).join(' ');
+      const ville = [d.postcode, d.village || d.town || d.city || d.municipality].filter(Boolean).join(' ');
+      return [rue, ville].filter(Boolean).join(', ') || j.display_name || '';
+    } catch (e) { return ''; }
+  }
+  for (const b of $('dlgShare').querySelectorAll('[data-sh]')) b.onclick = async () => {
     const a = curAcces(); if (!a) return;
-    const l = linksOf(a), cote = coteOf(a, current);
-    const text = [a.nom, [isFinite(a.pk) ? 'PK ' + Data.fmtPK(a.pk) : '', current.ligne ? 'ligne ' + current.ligne : '', cote ? 'côté ' + cote : ''].filter(Boolean).join(' · '),
-      [a.portail ? 'Portail' : '', a.parking ? 'Stationnement ' + a.parking : ''].filter(Boolean).join(' · '), garer(a),
-      'Google Maps : ' + l.go, 'Waze : ' + l.waze].filter(Boolean).join('\n');
+    const l = linksOf(a), cote = coteOf(a, current), q = a.route || a;
+    const titre = [a.nom, [isFinite(a.pk) ? 'PK ' + Data.fmtPK(a.pk) : '', current.ligne ? 'ligne ' + current.ligne : '', cote ? 'côté ' + cote : ''].filter(Boolean).join(' · ')].join('\n');
+    let corps;
+    if (b.dataset.sh === 'adresse') {
+      if (!navigator.onLine) return toast("Adresse indisponible hors connexion.");
+      b.disabled = true; const ad = await adresseDe(q.lat.toFixed(6), q.lon.toFixed(6)); b.disabled = false;
+      if (!ad) return toast("Adresse introuvable pour cet endroit.");
+      corps = 'Adresse : ' + ad + (a.route ? ' (où se garer)' : '');
+    } else corps = (b.dataset.sh === 'maps' ? 'Google Maps : ' + l.go : 'Waze : ' + l.waze);
+    const text = titre + '\n' + corps;
+    $('dlgShare').close();
     try { if (navigator.share) { await navigator.share({ title: a.nom, text }); return; } } catch (e) { if (e.name === 'AbortError') return; }
     location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
   };
@@ -599,8 +616,21 @@
       miniMap = L.map('dMap', { zoomControl: false, attributionControl: true }); satLayer().addTo(miniMap);
       miniMk = L.marker([0, 0], { draggable: true, icon: L.divIcon({ className: 'acc-mk', html: '<i></i>', iconSize: [30, 30] }) }).addTo(miniMap);
       miniMk.on('dragend', () => { const p = miniMk.getLatLng(); dlgPos = [p.lat, p.lng]; $('dMoved').hidden = false; });
+      // sur téléphone : choisir ce qu'on déplace (📍 ou 🚗) puis toucher la carte à la bonne place
+      const Mv = L.Control.extend({ options: { position: 'topleft' }, onAdd() {
+        const d = L.DomUtil.create('div', 'mv-ctl'); d.innerHTML = '<span>Toucher pour placer :</span><button type="button" data-m="acc" class="on">📍 Accès</button><button type="button" data-m="car">🚗 Garer</button>';
+        L.DomEvent.disableClickPropagation(d);
+        for (const b of d.querySelectorAll('button')) b.onclick = () => { moveWhat = b.dataset.m; for (const x of d.querySelectorAll('button')) x.classList.toggle('on', x === b); };
+        return d; } });
+      new Mv().addTo(miniMap);
+      miniMap.on('click', e => {
+        if (moveWhat === 'car' && miniCar) { miniCar.setLatLng(e.latlng); dlgRoutePos = [e.latlng.lat, e.latlng.lng]; }
+        else { miniMk.setLatLng(e.latlng); dlgPos = [e.latlng.lat, e.latlng.lng]; }
+        $('dMoved').hidden = false;
+      });
     }
     dlgPos = null; dlgRoutePos = null; $('dMoved').hidden = true;
+    { const ctl = $('dMap').querySelector('.mv-ctl'); if (ctl) { moveWhat = 'acc'; for (const x of ctl.querySelectorAll('button')) x.classList.toggle('on', x.dataset.m === 'acc'); ctl.querySelector('[data-m=car]').hidden = !a.route; } }
     miniMap.invalidateSize(); miniMk.setLatLng([a.lat, a.lon]);
     if (miniCar) { miniCar.remove(); miniCar = null; }
     if (a.route) {
@@ -611,8 +641,8 @@
     else miniMap.setView([a.lat, a.lon], 18);
     setTimeout(() => miniMap.invalidateSize(), 100);
   }
-  function paintSeg() { for (const b of $('dStatut').querySelectorAll('button')) b.classList.toggle('on', b.dataset.s === dlgStatut); }
-  for (const b of $('dStatut').querySelectorAll('button')) b.onclick = () => { dlgStatut = b.dataset.s; paintSeg(); };
+  function paintSeg() { $('dStatut').value = dlgStatut; $('dStatut').className = 'st-' + dlgStatut; }
+  $('dStatut').onchange = () => { dlgStatut = $('dStatut').value; paintSeg(); };
   $('dlg').addEventListener('close', async () => {
     if ($('dlg').returnValue !== 'save') return;
     const a = current.acces.find(x => x.key === dlgKey); if (!a) return;

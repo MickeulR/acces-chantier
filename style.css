@@ -87,7 +87,7 @@ dialog form{display:grid;gap:12px}
 .ico.save{background:var(--ink);color:#fff;border-color:var(--text)}
 .ico.close{color:#dc2626;border-color:#fecaca}
 .meta{font-size:12.5px;color:var(--muted);margin:0;line-height:1.3}
-.fiche .minimap{height:clamp(110px,20dvh,170px)}
+.fiche .minimap{height:clamp(170px,38dvh,360px)}
 .links5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
 .links5 .btn{min-height:44px;padding:4px 2px;font-size:13px;flex-direction:column;gap:0;line-height:1.1}
 .links5 small{font-weight:500;font-size:11px;opacity:.85}
@@ -173,3 +173,9 @@ dialog .minimap,dialog .leaflet-container{touch-action:none}
 .acc-mk i{display:block;width:22px;height:22px;margin:4px;border-radius:50%;background:#e11d48;border:3px solid #fff;box-shadow:0 1px 4px #0008}
 .car-mk{cursor:grab}
 .mapnote{font-size:12px;color:var(--muted);margin:2px 0 4px}.mapnote .moved{color:#b45309;font-weight:700}
+.park select{flex:0 0 auto;width:auto;min-height:38px;padding:4px 8px;font-weight:700;border-radius:10px}
+.park select.st-confirme{background:var(--ok);color:#fff}.park select.st-probable{background:#f59e0b;color:#fff}.park select.st-averifier{background:#64748b;color:#fff}
+.mv-ctl{display:flex;align-items:center;gap:4px;background:#ffffffe6;border-radius:8px;padding:3px 4px;box-shadow:0 1px 4px #0004;font:600 11px system-ui,sans-serif;color:#14213d}
+.mv-ctl button{border:1px solid #cbd5e1;background:#fff;border-radius:6px;padding:4px 6px;font:600 12px system-ui,sans-serif;color:#14213d}
+.mv-ctl button.on{background:#14213d;color:#fff;border-color:#14213d}
+.mapnote.moved{color:#b45309;font-weight:700;margin:0}
