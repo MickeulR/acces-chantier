@@ -293,7 +293,7 @@
       const merged = c.acces.filter(a => a.statut !== 'probable' || a.modifie || a.sources.includes('Manuel'));
       const has = a => merged.find(m => m.key === a.key || Data.dist([m.lat, m.lon], [a.lat, a.lon]) < 20);
       let added = 0;
-      for (const a of res.acces) { const m = has(a); if (m) { m.sources = [...new Set([...m.sources, ...a.sources])]; if (!isFinite(m.pk)) m.pk = a.pk; } else { merged.push(a); added++; } }
+      for (const a of res.acces) { const m = has(a); if (m) { m.sources = [...new Set([...m.sources, ...a.sources])]; if (!isFinite(m.pk)) m.pk = a.pk; if (a.route && m.key === a.key) m.route = a.route; } else { merged.push(a); added++; } }
       // accès confirmés du référentiel situés dans la zone
       for (const r of ref) {
         const near = Data.nearestOnLines([r.lat, r.lon], res.lines.length ? res.lines : [[[r.lat, r.lon, NaN]]]);
@@ -512,7 +512,7 @@
   };
 
   /* ---------- Fiche accès ---------- */
-  let dlgKey = null, dlgStatut = null, miniMap = null, miniMk = null, dlgPark = '', phIdx = -1;
+  let dlgKey = null, dlgStatut = null, miniMap = null, miniMk = null, miniCar = null, dlgPark = '', phIdx = -1;
   const curAcces = () => current && current.acces.find(x => x.key === dlgKey);
   function paintPark() { for (const b of $('dPark').querySelectorAll('button')) b.classList.toggle('on', b.dataset.p === dlgPark); }
   for (const b of $('dPark').querySelectorAll('button')) b.onclick = () => { dlgPark = dlgPark === b.dataset.p ? '' : b.dataset.p; paintPark(); };
@@ -535,23 +535,31 @@
   };
   $('dShare').onclick = async () => {
     const a = curAcces(); if (!a) return;
-    const l = Data.links(a.lat.toFixed(6), a.lon.toFixed(6)), cote = coteOf(a, current);
+    const l = linksOf(a), cote = coteOf(a, current);
     const text = [a.nom, [isFinite(a.pk) ? 'PK ' + Data.fmtPK(a.pk) : '', current.ligne ? 'ligne ' + current.ligne : '', cote ? 'côté ' + cote : ''].filter(Boolean).join(' · '),
-      [a.portail ? 'Portail' : '', a.parking ? 'Stationnement ' + a.parking : ''].filter(Boolean).join(' · '),
+      [a.portail ? 'Portail' : '', a.parking ? 'Stationnement ' + a.parking : ''].filter(Boolean).join(' · '), garer(a),
       'Google Maps : ' + l.go, 'Waze : ' + l.waze].filter(Boolean).join('\n');
     try { if (navigator.share) { await navigator.share({ title: a.nom, text }); return; } } catch (e) { if (e.name === 'AbortError') return; }
     location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
   };
   $('phClose').onclick = () => $('dlgPhoto').close();
   $('phDel').onclick = async () => { const a = curAcces(); if (!a) return; a.photos.splice(phIdx, 1); await save(); paintPhotos(a); $('dlgPhoto').close(); toast('Photo supprimée'); };
+  // liens d'un accès : itinéraire et Street View vers la route où se garer, carte et Imajnet sur l'accès
+  function linksOf(a) {
+    const l = Data.links(a.lat.toFixed(6), a.lon.toFixed(6));
+    if (a.route) { const r = Data.links(a.route.lat.toFixed(6), a.route.lon.toFixed(6), a.route.cap); l.go = r.go; l.waze = r.waze; l.streetview = r.streetview; }
+    if (a.imaj) l.imajnet = Data.links(a.imaj[0], a.imaj[1]).imajnet;
+    return l;
+  }
+  const garer = a => a.route ? `🚗 Se garer : ${a.route.nom ? a.route.nom + ' (' + a.route.type + ')' : a.route.type} · ≈ ${a.route.aPied} m à pied jusqu'à la voie` : '';
   function openAcces(key) {
     const a = current.acces.find(x => x.key === key); if (!a) return;
     dlgKey = key; dlgStatut = a.statut;
     $('dTitle').textContent = a.nom;
     $('dMeta').textContent = [a.type, isFinite(a.pk) ? 'PK ' + (isFinite(a.pkOfficiel) ? '' : '≈ ') + Data.fmtPK(a.pk) : '', coteOf(a, current) ? 'côté ' + coteOf(a, current) : '', 'Source : ' + a.sources.join(', '), a.detail, a.lat.toFixed(6) + ', ' + a.lon.toFixed(6)].filter(Boolean).join(' · ');
-    const l = Data.links(a.lat.toFixed(6), a.lon.toFixed(6));
-    $('lView').href = l.view; $('lGo').href = l.go; $('lWaze').href = l.waze; $('lSV').href = l.streetview;
-    $('lImaj').href = a.imaj ? Data.links(a.imaj[0], a.imaj[1]).imajnet : l.imajnet;
+    const l = linksOf(a);
+    $('lView').href = l.view; $('lGo').href = l.go; $('lWaze').href = l.waze; $('lSV').href = l.streetview; $('lImaj').href = l.imajnet;
+    $('dGarer').textContent = garer(a); $('dGarer').hidden = !a.route;
     // geo: (Android) ouvre Google Maps centré sur l'accès et y cherche le lieu
     const near = q => `geo:${a.lat.toFixed(6)},${a.lon.toFixed(6)}?z=15&q=${encodeURIComponent(q)}`;
     $('nResto').href = near('restaurant'); $('nBoul').href = near('boulangerie'); $('nHotel').href = near('hôtel');
@@ -560,7 +568,10 @@
     dlgPark = a.parking || ''; paintPark(); paintPhotos(a);
     paintSeg(); $('dlg').returnValue = ''; $('dlg').showModal();
     if (!miniMap) { miniMap = L.map('dMap', { zoomControl: false, attributionControl: true }); satLayer().addTo(miniMap); miniMk = L.circleMarker([0, 0], { radius: 9, color: '#fff', weight: 3, fillColor: '#e11d48', fillOpacity: 1 }).addTo(miniMap); }
-    miniMap.invalidateSize(); miniMap.setView([a.lat, a.lon], 18); miniMk.setLatLng([a.lat, a.lon]);
+    miniMap.invalidateSize(); miniMk.setLatLng([a.lat, a.lon]);
+    if (miniCar) { miniCar.remove(); miniCar = null; }
+    if (a.route && Data.dist([a.lat, a.lon], [a.route.lat, a.route.lon]) > 8) { miniCar = L.marker([a.route.lat, a.route.lon], { icon: L.divIcon({ className: 'car-mk', html: '🚗', iconSize: [26, 26] }), interactive: false }).addTo(miniMap); miniMap.fitBounds([[a.lat, a.lon], [a.route.lat, a.route.lon]], { padding: [30, 30], maxZoom: 18 }); }
+    else miniMap.setView([a.lat, a.lon], 18);
     setTimeout(() => miniMap.invalidateSize(), 100);
   }
   function paintSeg() { for (const b of $('dStatut').querySelectorAll('button')) b.classList.toggle('on', b.dataset.s === dlgStatut); }
@@ -583,11 +594,10 @@
   $('btnCsv').onclick = () => {
     const c = current, sep = ';';
     const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-    const rows = [['Nom', 'Type', 'PK', 'Côté', 'Statut', 'Sources', 'Portail', 'Code', 'Stationnement', 'Commentaire', 'Latitude', 'Longitude', 'Google Maps', 'Itinéraire Maps', 'Waze', 'Imajnet']];
+    const rows = [['Nom', 'Type', 'PK', 'Côté', 'Statut', 'Sources', 'Portail', 'Code', 'Stationnement', 'Commentaire', 'Latitude', 'Longitude', 'Se garer', 'À pied jusqu\'à la voie (m)', 'Google Maps', 'Itinéraire Maps', 'Waze', 'Street View', 'Imajnet']];
     for (const a of c.acces.slice().sort((x, y) => (x.pk || 0) - (y.pk || 0))) {
-      const l = Data.links(a.lat.toFixed(6), a.lon.toFixed(6));
-      if (a.imaj) l.imajnet = Data.links(a.imaj[0], a.imaj[1]).imajnet;
-      rows.push([a.nom, a.type, isFinite(a.pk) ? Data.fmtPK(a.pk) : '', coteOf(a, c), STATUT[a.statut], a.sources.join(', '), a.portail ? 'oui' : 'non', a.code || '', a.parking || '', a.commentaire || '',  a.lat.toFixed(6).replace('.', ','), a.lon.toFixed(6).replace('.', ','), l.view, l.go, l.waze, l.imajnet]);
+      const l = linksOf(a);
+      rows.push([a.nom, a.type, isFinite(a.pk) ? Data.fmtPK(a.pk) : '', coteOf(a, c), STATUT[a.statut], a.sources.join(', '), a.portail ? 'oui' : 'non', a.code || '', a.parking || '', a.commentaire || '',  a.lat.toFixed(6).replace('.', ','), a.lon.toFixed(6).replace('.', ','), a.route ? (a.route.nom || a.route.type) : '', a.route ? a.route.aPied : '', l.view, l.go, l.waze, l.streetview, l.imajnet]);
     }
     download(c.nom.replace(/[^\w\- ]+/g, '_') + '.csv', '﻿' + rows.map(r => r.map(q).join(sep)).join('\r\n'), 'text/csv;charset=utf-8');
   };

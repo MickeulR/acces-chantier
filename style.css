@@ -161,3 +161,5 @@ dialog .minimap,dialog .leaflet-container{touch-action:none}
 .doc .btn{min-height:40px;padding:6px 10px;font-size:14px}
 .doclist .vide{color:var(--muted);font-size:14px;padding:10px 0}
 .mjours{margin:8px 0 4px}.mjours button.on{background:var(--ink);color:#fff}:root[data-theme=dark] .mjours button.on{background:#3b5bdb}
+.garer{margin:2px 0 6px;font-size:14px;font-weight:600}
+.car-mk{font-size:22px;line-height:26px;text-align:center;filter:drop-shadow(0 0 2px #fff)}

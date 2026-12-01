@@ -273,6 +273,8 @@ node["power"="catenary_mast"](around.r:12);
 out body;
 way["highway"~"${HW}"](around.r:40)->.h;
 .h out tags geom;
+way["highway"~"^(primary|secondary|tertiary|unclassified|residential|living_street|service|track)$"](around.r:250)->.p;
+.p out tags geom;
 .r out tags geom;`;
   }
   function osmQueryBbox(s, w, n, e) {
@@ -286,6 +288,8 @@ way["railway"~"^(rail|light_rail|narrow_gauge)$"](${s},${w},${n},${e})->.r;
 out body;
 way["highway"~"${HW}"](around.r:40)->.h;
 .h out tags geom;
+way["highway"~"^(primary|secondary|tertiary|unclassified|residential|living_street|service|track)$"](around.r:250)->.p;
+.p out tags geom;
 .r out tags geom;`;
   }
 
@@ -361,6 +365,45 @@ way["highway"~"${HW}"](around.r:40)->.h;
       keep.push(a);
     }
     return keep;
+  }
+
+
+  /* Où se garer : point le plus proche sur une route publique (voiture autorisée), distance à pied jusqu'au rail, cap vers la voie */
+  const NO = v => v === 'private' || v === 'no' || v === 'agricultural' || v === 'forestry' || v === 'delivery';
+  const roadPublic = t => /^(primary|secondary|tertiary|unclassified|residential|living_street|service|track)$/.test(t.highway || '') &&
+    !NO(t.access) && !NO(t.motor_vehicle) && !NO(t.motorcar) && !NO(t.vehicle) && !(t.highway === 'service' && /^(driveway|parking_aisle|siding|spur|yard)$/.test(t.service || '')) && t.area !== 'yes';
+  function projPt(p, a, b) {
+    const k = Math.cos(p[0] * rad), ax = (a[1] - p[1]) * k, ay = a[0] - p[0], bx = (b[1] - p[1]) * k, by = b[0] - p[0];
+    const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0;
+    return [p[0] + ay + t * dy, p[1] + (ax + t * dx) / k];
+  }
+  const cap = (a, b) => { const k = Math.cos(a[0] * rad); return Math.round((Math.atan2((b[1] - a[1]) * k, b[0] - a[0]) * 180 / Math.PI + 360) % 360); };
+  function addRoutes(acces, elements) {
+    const seen = new Set(), roads = [], rails = [];
+    for (const e of elements) {
+      if (e.type !== 'way' || !e.geometry || !e.tags || seen.has(e.id)) continue; seen.add(e.id);
+      const g = e.geometry.map(q => [q.lat, q.lon]);
+      if (e.tags.railway) rails.push({ g, bb: bboxOf(g) });
+      else if (roadPublic(e.tags)) roads.push({ g, bb: bboxOf(g), t: e.tags });
+    }
+    if (!roads.length) return;
+    const M = 300 / 111000;
+    for (const f of acces) {
+      const p = [f.lat, f.lon], zone = [p[0] - M, p[1] - M * 1.6, p[0] + M, p[1] + M * 1.6];
+      let best = { d: Infinity };
+      for (const r of roads) {
+        if (!bbHit(zone, r.bb)) continue;
+        for (let i = 1; i < r.g.length; i++) { const q = projPt(p, r.g[i - 1], r.g[i]), d = dist(p, q); if (d < best.d) best = { d, q, t: r.t }; }
+      }
+      if (!(best.d <= 300)) continue;
+      const nearRail = x => { let r = { d: Infinity }; const z = [x[0] - M, x[1] - M * 1.6, x[0] + M, x[1] + M * 1.6];
+        for (const R of rails) { if (!bbHit(z, R.bb)) continue; for (let i = 1; i < R.g.length; i++) { const q = projPt(x, R.g[i - 1], R.g[i]), d = dist(x, q); if (d < r.d) r = { d, q }; } } return r; };
+      const surRoute = best.d <= 8, rail = nearRail(surRoute ? best.q : p);
+      const vers = surRoute ? (isFinite(rail.d) ? rail.q : p) : p;
+      const aPied = Math.round((surRoute ? 0 : best.d) + (isFinite(rail.d) ? rail.d : 0));
+      const t = best.t, typeR = { primary: 'route nationale', secondary: 'départementale', tertiary: 'départementale', unclassified: 'petite route', residential: 'rue', living_street: 'rue', service: 'voie de desserte', track: 'chemin carrossable' }[t.highway] || 'route';
+      f.route = { lat: +best.q[0].toFixed(6), lon: +best.q[1].toFixed(6), nom: t.name || t.ref || '', type: typeR, aPied, cap: dist(best.q, vers) < 2 ? null : cap(best.q, vers) };
+    }
   }
 
   function osmToAcces(el) {
@@ -442,6 +485,7 @@ way["highway"~"${HW}"](around.r:40)->.h;
     found.length = 0; found.push(...uniq);
     const nomOSM = (osm.find(e => e.tags && e.tags.railway && e.tags.name && e.tags.ref === String(ligne)) || osm.find(e => e.tags && e.tags.railway === 'rail' && e.tags.name) || {}).tags?.name;
     for (const f of found) { const r = nearestOnLines([f.lat, f.lon], lines); f.pk = isFinite(f.pkOfficiel) ? f.pkOfficiel : r.pk; f.dVoie = Math.round(r.d); }
+    addRoutes(found, osm);
     // tracé de la ligne autour du chantier (15 km de chaque côté), allégé
     const contexte = ctx.map(l => l.map(p => [+p[0].toFixed(5), +p[1].toFixed(5), +p[2].toFixed(4)]));
     // voies dessinées : celles d'OpenStreetMap (superposées au fond de carte), sinon fichier SNCF
@@ -465,18 +509,19 @@ way["highway"~"${HW}"](around.r:40)->.h;
     const ways = j.elements.filter(x => x.type === 'way' && x.geometry && x.tags && x.tags.railway).map(x => x.geometry.map(g => [g.lat, g.lon, NaN]));
     const acces = j.elements.filter(x => x.type === 'node').map(osmToAcces);
     acces.push(...roadsToAcces(j.elements, acces));
+    addRoutes(acces, j.elements);
     for (const f of acces) { f.pk = NaN; f.dDep = Math.round(dist(p1, [f.lat, f.lon])); }
     acces.sort((x, y) => x.dDep - y.dDep);
     return { acces, lines: ways };
   }
 
   /* Liens */
-  const links = (lat, lon) => ({
+  const links = (lat, lon, heading) => ({
     view: `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`,
     go: `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=driving`,
     waze: `https://waze.com/ul?ll=${lat},${lon}&navigate=yes`,
     imajnet: `https://gecko.imajnet.net/#loc=${lat},${lon};map=OSM;zoom=18;`,
-    streetview: `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lon}`
+    streetview: `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lon}` + (heading != null ? `&heading=${heading}&pitch=0&fov=80` : '')
   });
 
   return { parsePK, fmtPK, dist, nearestOnLines, getJSON, searchByPK, searchByBox, links, corridor, _readGeom: readGeom, _readPoint: readPoint };
