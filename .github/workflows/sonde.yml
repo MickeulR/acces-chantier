@@ -1,21 +1,10 @@
 name: Test sur données réelles
-on:
-  workflow_dispatch:
-    inputs:
-      ligne: { default: '420000' }
-      pkd: { default: '68' }
-      pkf: { default: '86' }
-permissions:
-  contents: write
+on: workflow_dispatch
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: node tools/dump.js "${{ inputs.ligne }}" "${{ inputs.pkd }}" "${{ inputs.pkf }}"
       - run: |
-          gzip -9 dump.json
-          git config user.name bot; git config user.email bot@users.noreply.github.com
-          git checkout --orphan dump-data; git rm -rfq --cached .; git add dump.json.gz; git commit -qm dump; git push -f origin dump-data
+          curl -s "https://api.open-meteo.com/v1/meteofrance?latitude=48.55&longitude=1.59&hourly=temperature_2m,precipitation,weather_code,visibility&daily=sunrise,sunset&timezone=Europe%2FParis&forecast_days=3" | head -c 1500; echo
+          curl -s "https://api.open-meteo.com/v1/forecast?latitude=48.55&longitude=1.59&hourly=visibility&timezone=Europe%2FParis&forecast_days=3" | head -c 600; echo
+          curl -sI "https://api.open-meteo.com/v1/meteofrance?latitude=48.55&longitude=1.59&hourly=temperature_2m" -H "Origin: https://mickeulr.github.io" | grep -i access-control
