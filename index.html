@@ -66,6 +66,7 @@
     </div>
     <div class="seg base" id="baseSeg"><button type="button" data-b="plan" class="on">Plan</button><button type="button" data-b="sat">Satellite</button><button type="button" id="btnPoteaux" aria-pressed="false">Afficher poteaux</button></div>
     <div id="map" class="map"></div>
+    <p id="posInfo" class="posinfo" hidden></p>
     <div class="legend"><span><i style="background:#e11d48"></i>Zone filtrée</span><span><i style="background:#9aa3b2"></i>Chantier hors filtre</span><span><i style="background:#111"></i>Reste de la ligne</span><span><i class="dot" style="background:#1d8a4b"></i>Confirmé</span><span><i class="dot" style="background:#d97706"></i>Probable</span><span><i class="dot" style="background:#5b6b88"></i>À vérifier</span></div>
     <div class="searchrow"><button id="btnSearch" class="btn primary big search">↻ Relancer la recherche</button><button type="button" id="btnInfo" class="ico info-btn" aria-label="Comment fonctionne la recherche" title="Comment fonctionne la recherche">i</button></div>
     <div class="row2 adds">
@@ -88,6 +89,7 @@
   <form method="dialog" id="dlgForm" class="fiche">
     <div class="fhead">
       <h3 id="dTitle"></h3>
+      <button type="button" id="dShare" class="ico" aria-label="Partager" title="Partager"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg></button>
       <button value="save" class="ico save" aria-label="Enregistrer" title="Enregistrer"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/></svg></button>
       <button value="cancel" class="ico close" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
@@ -100,6 +102,7 @@
       <a id="lGo" class="btn primary" target="_blank" rel="noopener">Y aller<small>Maps</small></a>
       <a id="lWaze" class="btn primary" target="_blank" rel="noopener">Y aller<small>Waze</small></a>
     </div>
+    <div class="near"><span>À proximité :</span><a id="nResto" class="btn" target="_blank" rel="noopener">Resto</a><a id="nBoul" class="btn" target="_blank" rel="noopener">Boulangerie</a><a id="nHotel" class="btn" target="_blank" rel="noopener">Hôtel</a></div>
     <input id="dNom" placeholder="Nom de l'accès" aria-label="Nom">
     <div class="frow">
       <label class="check"><input type="checkbox" id="dPortail"> Portail</label>
@@ -139,10 +142,11 @@
     <div class="grid2 small-btns">
       <button type="button" id="btnCsv" class="btn">Export Excel (CSV)</button>
       <button type="button" id="btnExpCh" class="btn">Exporter le chantier</button>
-      <label class="btn">Importer un fichier<input id="fileImpCh" type="file" accept=".json,application/json" hidden></label>
+      <label class="btn">Importer une sauvegarde<input id="fileImpCh" type="file" accept=".json,application/json" hidden></label>
       <button type="button" id="btnOffline" class="btn">Carte hors réseau</button>
+      <label class="btn wide">Importer mon Excel d'accès<input id="fileXls" type="file" accept=".xlsx,.xlsm,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
     </div>
-    <p class="meta">« Exporter le chantier » crée un fichier de sauvegarde à garder ou partager. « Carte hors réseau » télécharge le plan et le satellite de la zone.</p>
+    <p class="meta">« Exporter le chantier » crée un fichier de sauvegarde. « Carte hors réseau » télécharge le plan et le satellite de la zone. « Importer mon Excel » lit les liens Maps / Imajnet de ton tableau : ces accès passent en « Confirmés ».</p>
   </form>
 </dialog>
 <dialog id="dlgInfo" class="fiche-dlg">

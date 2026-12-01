@@ -48,7 +48,7 @@
   /* ---------- Accueil ---------- */
   async function home(fromPop) {
     if (!fromPop && location.hash) history.replaceState(null, '', location.pathname);
-    show('vHome'); current = null;
+    stopLoc(); show('vHome'); current = null;
     const list = (await DB.all('chantiers')).sort((a, b) => b.maj - a.maj);
     $('chantierList').innerHTML = list.length ? list.map(c => {
       const n = c.acces.length, ok = c.acces.filter(a => a.statut === 'confirme').length;
@@ -89,6 +89,28 @@
     if (!c.majRecherche) runSearch(); // recherche jamais terminée (appli fermée pendant la recherche…)
   }
 
+  let watchId = null, locMk = null, locCirc = null, firstFix = false;
+  function stopLoc() {
+    if (watchId !== null) navigator.geolocation.clearWatch(watchId); watchId = null;
+    if (locMk) { locMk.remove(); locCirc.remove(); locMk = locCirc = null; }
+    $('posInfo').hidden = true; document.getElementById('btnLoc')?.classList.remove('on');
+  }
+  function toggleLoc() {
+    if (watchId !== null) return stopLoc();
+    if (!navigator.geolocation) return toast('Position non disponible sur ce téléphone.');
+    document.getElementById('btnLoc').classList.add('on'); firstFix = true;
+    $('posInfo').hidden = false; $('posInfo').textContent = 'Recherche de ta position…';
+    watchId = navigator.geolocation.watchPosition(p => {
+      const ll = [p.coords.latitude, p.coords.longitude], c = current; if (!c) return;
+      if (!locMk) { locCirc = L.circle(ll, { radius: p.coords.accuracy, color: '#2563eb', weight: 1, fillOpacity: .12, interactive: false }).addTo(map); locMk = L.circleMarker(ll, { radius: 8, color: '#fff', weight: 3, fillColor: '#2563eb', fillOpacity: 1, interactive: false }).addTo(map); }
+      locMk.setLatLng(ll); locCirc.setLatLng(ll).setRadius(p.coords.accuracy);
+      if (firstFix) { map.setView(ll, Math.max(map.getZoom(), 16)); firstFix = false; }
+      const ref = (c.lines || []).concat(c.contexte || []).filter(l => l[0] && l[0].length > 2);
+      const n = ref.length ? Data.nearestOnLines(ll, ref) : { d: NaN, pk: NaN };
+      const cote = coteOf({ lat: ll[0], lon: ll[1] }, c);
+      $('posInfo').textContent = isFinite(n.pk) && n.d < 2000 ? `Tu es au PK ≈ ${Data.fmtPK(n.pk)}, à ${Math.round(n.d)} m de la voie${cote ? ' (côté ' + cote + ')' : ''} · précision ${Math.round(p.coords.accuracy)} m` : `Tu es loin de la ligne du chantier · précision ${Math.round(p.coords.accuracy)} m`;
+    }, () => { toast('Position refusée ou introuvable. Autorise la localisation.'); stopLoc(); }, { enableHighAccuracy: true, maximumAge: 5000 });
+  }
   function initMap() {
     if (!map) {
       map = L.map('map', { zoomControl: false });
@@ -99,6 +121,10 @@
         const b = L.DomUtil.create('button', 'zoom-zone'); b.type = 'button'; b.textContent = '⤢'; b.setAttribute('aria-label', 'Voir toute la zone du chantier'); b.title = 'Voir toute la zone du chantier';
         L.DomEvent.disableClickPropagation(b); b.onclick = () => zoomZone(); return b; } });
       new Zoom().addTo(map);
+      const Loc = L.Control.extend({ options: { position: 'topright' }, onAdd() {
+        const b = L.DomUtil.create('button', 'loc-btn'); b.type = 'button'; b.id = 'btnLoc'; b.textContent = '◎'; b.title = 'Ma position en direct'; b.setAttribute('aria-label', 'Ma position en direct');
+        L.DomEvent.disableClickPropagation(b); b.onclick = toggleLoc; return b; } });
+      new Loc().addTo(map);
       map.on('click', e => { if (picking) picking(e.latlng); });
     }
     setTimeout(() => map.invalidateSize(), 50);
@@ -106,6 +132,16 @@
 
   const color = s => ({ confirme: '#1d8a4b', probable: '#d97706', averifier: '#5b6b88' }[s] || '#5b6b88');
   const satLayer = () => L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Imagerie © Esri' });
+  // côté de la voie : voie principale la plus proche (V1, V2…)
+  function coteOf(a, c) {
+    if (a.cote) return a.cote;
+    let best = { d: Infinity, n: '' };
+    for (const v of c.voies || []) {
+      const m = String(v.nom || '').match(/^V?(\d{1,2})$/i); if (!m) continue;
+      const r = Data.nearestOnLines([a.lat, a.lon], [v.pts]); if (r.d < best.d) best = { d: r.d, n: 'V' + m[1] };
+    }
+    return best.d < 200 ? best.n : '';
+  }
   let zoneBounds = [], keepView = false, showPoteaux = false;
   try { showPoteaux = localStorage.getItem('poteaux') === '1'; } catch (e) {}
   const paintPot = () => { $('btnPoteaux').setAttribute('aria-pressed', String(showPoteaux)); $('btnPoteaux').textContent = showPoteaux ? 'Masquer poteaux' : 'Afficher poteaux'; };
@@ -197,7 +233,7 @@
       for (const pk of [fa, fb]) { const p = pointAtPK(c.lines, pk); if (p) L.marker(p, { icon: L.divIcon({ className: 'pk-label', html: 'PK ' + Data.fmtPK(pk), iconSize: null }), interactive: false }).addTo(layers); }
     }
     // filtres
-    const cat = a => /Passage à niveau/.test(a.type) ? 'PN' : /Chemin|Voie de service/.test(a.type) ? 'Chemin' : /^Route/.test(a.type) ? 'Pont / route' : 'Autre';
+    const cat = a => /Excel/.test(a.type) ? 'Autre' : /Passage à niveau/.test(a.type) ? 'PN' : /Chemin|Voie de service/.test(a.type) ? 'Chemin' : /^Route/.test(a.type) ? 'Pont / route' : 'Autre';
     const base = c.acces.filter(inF);
     const okS = a => filter === 'tous' || a.statut === filter, okT = a => fType === 'tous' || cat(a) === fType, okR = a => fSrc === 'tous' || a.sources.includes(fSrc);
     const km = a => isFinite(a.pk) ? String(Math.floor(a.pk)) : '?', okK = a => fPk === 'tous' || km(a) === fPk;
@@ -205,7 +241,7 @@
       $(id).innerHTML = ['tous', ...vals].map(k => `<option value="${esc(k)}"${cur === k ? ' selected' : ''}>${k === 'tous' ? 'Tous' : esc(label(k))} (${count(k)})</option>`).join('');
       $(id).onchange = () => { set($(id).value); render(true); };
     };
-    const SRC = { OSM: 'OpenStreetMap', SNCF: 'SNCF Open Data', Manuel: 'Ajout manuel', 'Référentiel': 'Mes accès confirmés' };
+    const SRC = { OSM: 'OpenStreetMap', SNCF: 'SNCF Open Data', Manuel: 'Ajout manuel', 'Référentiel': 'Mes accès confirmés', Excel: 'Mon Excel' };
     chips('filters', filter, Object.keys(STATUT), k => STATUT[k], k => base.filter(a => (k === 'tous' || a.statut === k) && okT(a) && okR(a) && okK(a)).length, v => filter = v);
     chips('filtersType', fType, ['PN', 'Chemin', 'Pont / route', 'Autre'], k => k, k => base.filter(a => (k === 'tous' || cat(a) === k) && okS(a) && okR(a) && okK(a)).length, v => fType = v);
     const srcs = [...new Set(c.acces.flatMap(a => a.sources))];
@@ -225,7 +261,7 @@
     const rev = c.mode !== 'carte' && c.pkd > c.pkf; if (rev) list.reverse();
     $('accesList').innerHTML = list.length ? list.map(a => `<div class="card ${a.statut}" data-k="${esc(a.key)}">
       <div class="t"><span>${esc(a.nom)}</span><span class="pk">${isFinite(a.pk) ? (a.pkOfficiel !== undefined && isFinite(a.pkOfficiel) ? 'PK ' : 'PK ≈ ') + Data.fmtPK(a.pk) : ''}</span></div>
-      <div class="s"><span class="badge ${a.statut}">${STATUT[a.statut]}</span>${a.sources.map(s => `<span class="badge src">${esc(s)}</span>`).join('')} ${esc(a.type)}${a.detail ? ' · ' + esc(a.detail) : ''}</div>
+      <div class="s"><span class="badge ${a.statut}">${STATUT[a.statut]}</span>${coteOf(a, c) ? `<span class="badge cote">côté ${coteOf(a, c)}</span>` : ''}${a.sources.map(s => `<span class="badge src">${esc(s)}</span>`).join('')} ${esc(a.type)}${a.detail ? ' · ' + esc(a.detail) : ''}</div>
       ${a.portail || a.code || a.parking || (a.photos && a.photos.length) || a.commentaire ? `<div class="s">${a.portail ? '<span class="badge gate">Portail</span>' : ''}${a.code ? '<span class="badge gate">Code</span>' : ''}${a.parking ? `<span class="badge ${a.parking === 'facile' ? 'park-ok' : 'park-ko'}">Stationnement ${a.parking}</span>` : ''}${a.photos && a.photos.length ? `<span class="badge src">📷 ${a.photos.length}</span>` : ''}${a.commentaire ? '💬 ' + esc(a.commentaire) : ''}</div>` : ''}</div>`).join('')
       : `<div class="empty">${c.majRecherche ? 'Aucun accès dans ce filtre.' : 'Pas encore de recherche.'}</div>`;
     for (const el of $('accesList').querySelectorAll('.card')) el.onclick = () => openAcces(el.dataset.k);
@@ -333,15 +369,27 @@
     const a = curAcces(), f = e.target.files[0]; e.target.value = ''; if (!a || !f) return;
     try { (a.photos = a.photos || []).push(await shrink(f)); a.modifie = true; await save(); paintPhotos(a); toast('Photo ajoutée'); } catch (err) { toast('Photo illisible'); }
   };
+  $('dShare').onclick = async () => {
+    const a = curAcces(); if (!a) return;
+    const l = Data.links(a.lat.toFixed(6), a.lon.toFixed(6)), cote = coteOf(a, current);
+    const text = [a.nom, [isFinite(a.pk) ? 'PK ' + Data.fmtPK(a.pk) : '', current.ligne ? 'ligne ' + current.ligne : '', cote ? 'côté ' + cote : ''].filter(Boolean).join(' · '),
+      [a.portail ? 'Portail' : '', a.parking ? 'Stationnement ' + a.parking : ''].filter(Boolean).join(' · '),
+      'Google Maps : ' + l.go, 'Waze : ' + l.waze].filter(Boolean).join('\n');
+    try { if (navigator.share) { await navigator.share({ title: a.nom, text }); return; } } catch (e) { if (e.name === 'AbortError') return; }
+    location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
+  };
   $('phClose').onclick = () => $('dlgPhoto').close();
   $('phDel').onclick = async () => { const a = curAcces(); if (!a) return; a.photos.splice(phIdx, 1); await save(); paintPhotos(a); $('dlgPhoto').close(); toast('Photo supprimée'); };
   function openAcces(key) {
     const a = current.acces.find(x => x.key === key); if (!a) return;
     dlgKey = key; dlgStatut = a.statut;
     $('dTitle').textContent = a.nom;
-    $('dMeta').textContent = [a.type, isFinite(a.pk) ? 'PK ' + (isFinite(a.pkOfficiel) ? '' : '≈ ') + Data.fmtPK(a.pk) : '', 'Source : ' + a.sources.join(', '), a.detail, a.lat.toFixed(6) + ', ' + a.lon.toFixed(6)].filter(Boolean).join(' · ');
+    $('dMeta').textContent = [a.type, isFinite(a.pk) ? 'PK ' + (isFinite(a.pkOfficiel) ? '' : '≈ ') + Data.fmtPK(a.pk) : '', coteOf(a, current) ? 'côté ' + coteOf(a, current) : '', 'Source : ' + a.sources.join(', '), a.detail, a.lat.toFixed(6) + ', ' + a.lon.toFixed(6)].filter(Boolean).join(' · ');
     const l = Data.links(a.lat.toFixed(6), a.lon.toFixed(6));
-    $('lView').href = l.view; $('lGo').href = l.go; $('lWaze').href = l.waze; $('lImaj').href = l.imajnet; $('lSV').href = l.streetview;
+    $('lView').href = l.view; $('lGo').href = l.go; $('lWaze').href = l.waze; $('lSV').href = l.streetview;
+    $('lImaj').href = a.imaj ? Data.links(a.imaj[0], a.imaj[1]).imajnet : l.imajnet;
+    const near = q => `https://www.google.com/maps/search/${encodeURIComponent(q)}/@${a.lat.toFixed(6)},${a.lon.toFixed(6)},15z`;
+    $('nResto').href = near('restaurant'); $('nBoul').href = near('boulangerie'); $('nHotel').href = near('hôtel');
     $('dNom').value = a.nom; $('dCom').value = a.commentaire || ''; $('dPortail').checked = !!a.portail;
     $('dCode').checked = !!a.code; $('dCodeVal').value = a.code || ''; $('dCodeVal').hidden = !a.code;
     dlgPark = a.parking || ''; paintPark(); paintPhotos(a);
@@ -370,10 +418,11 @@
   $('btnCsv').onclick = () => {
     const c = current, sep = ';';
     const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-    const rows = [['Nom', 'Type', 'PK', 'Statut', 'Sources', 'Portail', 'Code', 'Stationnement', 'Commentaire', 'Latitude', 'Longitude', 'Google Maps', 'Itinéraire Maps', 'Waze', 'Imajnet']];
+    const rows = [['Nom', 'Type', 'PK', 'Côté', 'Statut', 'Sources', 'Portail', 'Code', 'Stationnement', 'Commentaire', 'Latitude', 'Longitude', 'Google Maps', 'Itinéraire Maps', 'Waze', 'Imajnet']];
     for (const a of c.acces.slice().sort((x, y) => (x.pk || 0) - (y.pk || 0))) {
       const l = Data.links(a.lat.toFixed(6), a.lon.toFixed(6));
-      rows.push([a.nom, a.type, isFinite(a.pk) ? Data.fmtPK(a.pk) : '', STATUT[a.statut], a.sources.join(', '), a.portail ? 'oui' : 'non', a.code || '', a.parking || '', a.commentaire || '',  a.lat.toFixed(6).replace('.', ','), a.lon.toFixed(6).replace('.', ','), l.view, l.go, l.waze, l.imajnet]);
+      if (a.imaj) l.imajnet = Data.links(a.imaj[0], a.imaj[1]).imajnet;
+      rows.push([a.nom, a.type, isFinite(a.pk) ? Data.fmtPK(a.pk) : '', coteOf(a, c), STATUT[a.statut], a.sources.join(', '), a.portail ? 'oui' : 'non', a.code || '', a.parking || '', a.commentaire || '',  a.lat.toFixed(6).replace('.', ','), a.lon.toFixed(6).replace('.', ','), l.view, l.go, l.waze, l.imajnet]);
     }
     download(c.nom.replace(/[^\w\- ]+/g, '_') + '.csv', '﻿' + rows.map(r => r.map(q).join(sep)).join('\r\n'), 'text/csv;charset=utf-8');
   };
@@ -432,6 +481,63 @@
     download('chantier-' + current.nom.replace(/[^\w\- ]+/g, '_') + '.json', JSON.stringify(data), 'application/json');
   };
   $('fileImpCh').onchange = e => restoreFile(e, true);
+  const loadXLSX = () => window.XLSX ? Promise.resolve() : new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'vendor/xlsx.mini.min.js'; s.onload = res; s.onerror = () => rej(new Error('lecteur Excel non chargé (réseau ?)')); document.head.appendChild(s); });
+  // lit un tableau Excel : chaque ligne avec un lien Maps ou Imajnet devient un accès confirmé
+  function parseXls(buf) {
+    const wb = XLSX.read(buf, { type: 'array' }), out = [];
+    const coord = (s, re) => { const m = String(s || '').match(re); return m ? [+m[1], +m[2]] : null; };
+    const fromMaps = s => coord(s, /@(-?\d+\.\d+),(-?\d+\.\d+)/) || coord(s, /dir\/+(-?\d+\.\d+),(-?\d+\.\d+)/) || coord(s, /[?&](?:query|q|destination|ll)=(-?\d+\.\d+)(?:,|%2C)(-?\d+\.\d+)/i);
+    const fromImaj = s => coord(s, /loc=(-?\d+\.\d+),(-?\d+\.\d+)/);
+    for (const name of wb.SheetNames) {
+      const ws = wb.Sheets[name]; if (!ws['!ref']) continue;
+      const R = XLSX.utils.decode_range(ws['!ref']);
+      const cell = (r, c) => ws[XLSX.utils.encode_cell({ r, c })];
+      const txt = (r, c) => { const x = cell(r, c); return x ? String(x.w ?? x.v ?? '').trim() : ''; };
+      const link = (r, c) => { const x = cell(r, c); return x ? ((x.l && x.l.Target) || (/^https?:/.test(String(x.v)) ? String(x.v) : '')) : ''; };
+      let hr = -1, cols = {};
+      for (let r = R.s.r; r <= Math.min(R.e.r, R.s.r + 30) && hr < 0; r++) for (let c = R.s.c; c <= R.e.c; c++) {
+        const t = txt(r, c).toLowerCase().replace(/\s+/g, ' ');
+        if (/maps/.test(t)) cols.maps = c; if (/imajnet/.test(t)) cols.imaj = c; if (/adresse/.test(t)) cols.adr = c;
+        if (/support/.test(t)) cols.sup = c; if (/^voie$/.test(t)) cols.voie = c;
+        if (cols.maps !== undefined || cols.imaj !== undefined) hr = r;
+      }
+      for (let r = (hr < 0 ? R.s.r : hr + 1); r <= R.e.r; r++) {
+        let pos = null, imaj = null, label = '';
+        if (cols.maps !== undefined) { pos = fromMaps(link(r, cols.maps)); label = txt(r, cols.maps).replace(/\s*-\s*Google Maps.*$/i, ''); }
+        if (cols.imaj !== undefined) imaj = fromImaj(link(r, cols.imaj));
+        if (hr < 0) for (let c = R.s.c; c <= R.e.c && !pos; c++) { pos = fromMaps(link(r, c)); imaj = imaj || fromImaj(link(r, c)); }
+        pos = pos || imaj; if (!pos) continue;
+        const adr = cols.adr !== undefined ? txt(r, cols.adr) : '';
+        const sup = cols.sup !== undefined ? txt(r, cols.sup) : '', voie = cols.voie !== undefined ? txt(r, cols.voie).toUpperCase() : '';
+        const nom = adr && adr !== 'None' ? adr : (label && !/^accès$/i.test(label) ? label : 'Accès (Excel)');
+        const com = sup ? 'Support ' + sup + (voie ? ' (' + voie + ')' : '') : '';
+        const dup = out.find(o => Data.dist([o.lat, o.lon], pos) < 15);
+        if (dup) { if (com && !dup.commentaire.includes(com)) dup.commentaire += (dup.commentaire ? ' ; ' : '') + com; continue; }
+        out.push({ key: 'xls:' + pos[0].toFixed(6) + ',' + pos[1].toFixed(6), lat: pos[0], lon: pos[1], type: 'Accès (Excel)', nom, detail: '', sources: ['Excel'], statut: 'confirme', commentaire: com, cote: /^V\d+$/.test(voie) ? voie : '', imaj, modifie: true });
+      }
+    }
+    return out;
+  }
+  $('fileXls').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try {
+      await loadXLSX();
+      const list = parseXls(new Uint8Array(await f.arrayBuffer()));
+      if (!list.length) return toast('Aucun lien Maps ou Imajnet avec des coordonnées trouvé dans ce fichier.', 5000);
+      const c = current, ref = (c.lines || []).concat(c.contexte || []).filter(l => l[0] && l[0].length > 2);
+      let added = 0, merged = 0;
+      for (const x of list) {
+        await DB.put('referentiel', { ...x, ligne: c.ligne, confirmeLe: Date.now() });
+        const n = ref.length ? Data.nearestOnLines([x.lat, x.lon], ref) : { d: 0, pk: NaN };
+        if (c.mode !== 'carte' && !(n.d <= (c.rayon || 300) + 100)) continue;
+        const m = c.acces.find(a => Data.dist([a.lat, a.lon], [x.lat, x.lon]) < 40);
+        if (m) { m.statut = 'confirme'; m.sources = [...new Set([...m.sources, 'Excel'])]; m.commentaire = m.commentaire || x.commentaire; m.imaj = m.imaj || x.imaj; m.cote = m.cote || x.cote; m.modifie = true; merged++; }
+        else { c.acces.push({ ...x, pk: n.pk }); added++; }
+      }
+      await save(); $('dlgCh').close(); render(true);
+      toast(`${list.length} accès lus dans l'Excel : ${merged} confirment des accès trouvés, ${added} ajoutés à ce chantier.`, 6000);
+    } catch (err) { toast('Import Excel impossible : ' + err.message, 6000); }
+  };
   $('btnBackup').onclick = async () => {
     const data = { app: 'acces-chantier', version: 1, date: new Date().toISOString(), chantiers: await DB.all('chantiers'), referentiel: await DB.all('referentiel') };
     download('sauvegarde-acces-chantier-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(data), 'application/json');

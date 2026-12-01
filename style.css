@@ -117,3 +117,9 @@ ol.info{margin:0;padding-left:20px;font-size:14px;line-height:1.4}ol.info li{mar
 html:has(dialog[open]),body:has(dialog[open]){overflow:hidden}
 dialog{overscroll-behavior:contain}
 dialog .minimap,dialog .leaflet-container{touch-action:none}
+.near{display:flex;align-items:center;gap:5px}.near span{font-size:13px;font-weight:600;white-space:nowrap}.near .btn{min-height:34px;padding:2px 8px;font-size:13px;flex:1}
+.small-btns .wide{grid-column:1/-1}
+.posinfo{margin:6px 0 0;padding:8px 10px;background:#dbeafe;color:#1e3a8a;border-radius:8px;font-size:14px;font-weight:600}
+.loc-btn{background:#fff;border:2px solid rgba(0,0,0,.2);border-radius:6px;width:44px;height:44px;font:700 22px/1 system-ui,sans-serif;color:#14213d;cursor:pointer;margin-top:6px}
+.loc-btn.on{background:#2563eb;color:#fff}
+.badge.cote{background:#e0e7ff;color:#3730a3}
