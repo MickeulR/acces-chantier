@@ -388,7 +388,8 @@
     const l = Data.links(a.lat.toFixed(6), a.lon.toFixed(6));
     $('lView').href = l.view; $('lGo').href = l.go; $('lWaze').href = l.waze; $('lSV').href = l.streetview;
     $('lImaj').href = a.imaj ? Data.links(a.imaj[0], a.imaj[1]).imajnet : l.imajnet;
-    const near = q => `https://www.google.com/maps/search/${encodeURIComponent(q)}/@${a.lat.toFixed(6)},${a.lon.toFixed(6)},15z`;
+    // geo: (Android) ouvre Google Maps centré sur l'accès et y cherche le lieu
+    const near = q => `geo:${a.lat.toFixed(6)},${a.lon.toFixed(6)}?z=15&q=${encodeURIComponent(q)}`;
     $('nResto').href = near('restaurant'); $('nBoul').href = near('boulangerie'); $('nHotel').href = near('hôtel');
     $('dNom').value = a.nom; $('dCom').value = a.commentaire || ''; $('dPortail').checked = !!a.portail;
     $('dCode').checked = !!a.code; $('dCodeVal').value = a.code || ''; $('dCodeVal').hidden = !a.code;
