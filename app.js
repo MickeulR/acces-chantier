@@ -432,7 +432,7 @@
     const cur = lib !== 'Demain' && m.src.map(h => h && h.find(x => x.t === hnow)).find(Boolean);
     const parts = [`🌡 ${Math.round(r.tmin)}° → ${Math.round(r.tmax)}°${cur ? ` (maintenant ${Math.round(cur.temp)}°)` : ''}`, ...phrase(r)];
     if (r.lever) parts.push(`🌅 ${r.lever} → ${r.coucher}`);
-    b.innerHTML = `<b>${lib}</b> · ${parts.join(' · ')}<br><span class="hint">Pire scénario de ${r.n} source${r.n > 1 ? 's' : ''} · mise à jour ${fmtDate(m.le)}${m.pts > 1 ? ' · 2 bouts de la zone' : ''} · appuie pour le détail</span>`;
+    b.innerHTML = `<b>${lib}</b> · ${parts.join(' · ')}`;
     b.hidden = false;
   }
   let meteoBusy = false;
