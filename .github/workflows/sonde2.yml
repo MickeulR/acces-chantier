@@ -1,18 +1,14 @@
 name: Sonde portails
 on: workflow_dispatch
-permissions:
-  contents: write
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
       - run: |
-          Q='[out:json][timeout:180];way["railway"="rail"](48.44,1.46,48.59,1.61)->.r;(way["highway"](around.r:500);node["amenity"="parking"](around.r:500);way["amenity"="parking"](around.r:500););out tags geom;'
-          for u in https://overpass-api.de/api/interpreter https://maps.mail.ru/osm/tools/overpass/api/interpreter; do
-            curl -s -m 240 --data-urlencode "data=$Q" $u -o routes.json && python3 -c "import json;d=json.load(open('routes.json'));print('ok',len(d['elements']))" && break
-          done
-          for k in acces_voie acces-voie acces; do curl -s "https://ressources.data.sncf.com/api/explore/v2.1/catalog/datasets?where=search(%22$k%22)&limit=20&select=dataset_id" | head -c 1500; echo; done
-          gzip -9 routes.json
-          git config user.name bot; git config user.email bot@users.noreply.github.com
-          git checkout --orphan dump-routes; git rm -rfq --cached .; git add routes.json.gz; git commit -qm dump; git push -f origin dump-routes
+          B=https://raw.githubusercontent.com/nicolaswurtz/extras-opendata-sncf-reseau
+          for br in main master; do curl -sfL $B/$br/pks.csv.zip -o pks.zip && echo "branche $br" && break; done
+          ls -la pks.zip; unzip -o pks.zip; ls -la
+          F=$(ls *.csv | head -1); head -5 "$F"; wc -l "$F"; grep -m5 '420000' "$F"
+          curl -sfL $B/$br/LICENSE | head -15
+          curl -sfL $B/$br/README.md | head -60
+          curl -sI $B/$br/pks.csv.zip | grep -i access-control
