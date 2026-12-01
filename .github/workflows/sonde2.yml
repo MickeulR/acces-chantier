@@ -8,11 +8,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          Q='[out:json][timeout:120];way["railway"="rail"](48.44,1.46,48.59,1.61)->.r;(node["barrier"](around.r:400);way["barrier"](around.r:400););out tags geom;'
+          Q='[out:json][timeout:180];way["railway"="rail"](48.44,1.46,48.59,1.61)->.r;(way["highway"](around.r:500);node["amenity"="parking"](around.r:500);way["amenity"="parking"](around.r:500););out tags geom;'
           for u in https://overpass-api.de/api/interpreter https://maps.mail.ru/osm/tools/overpass/api/interpreter; do
-            curl -s -m 180 --data-urlencode "data=$Q" $u -o portails.json && python3 -c "import json;d=json.load(open('portails.json'));print('ok',len(d['elements']))" && break
+            curl -s -m 240 --data-urlencode "data=$Q" $u -o routes.json && python3 -c "import json;d=json.load(open('routes.json'));print('ok',len(d['elements']))" && break
           done
-          curl -s "https://graph.mapillary.com/images?bbox=1.59,48.57,1.60,48.58&limit=1" | head -c 300; echo
-          gzip -9 portails.json
+          for k in acces_voie acces-voie acces; do curl -s "https://ressources.data.sncf.com/api/explore/v2.1/catalog/datasets?where=search(%22$k%22)&limit=20&select=dataset_id" | head -c 1500; echo; done
+          gzip -9 routes.json
           git config user.name bot; git config user.email bot@users.noreply.github.com
-          git checkout --orphan dump-portails; git rm -rfq --cached .; git add portails.json.gz; git commit -qm dump; git push -f origin dump-portails
+          git checkout --orphan dump-routes; git rm -rfq --cached .; git add routes.json.gz; git commit -qm dump; git push -f origin dump-routes
