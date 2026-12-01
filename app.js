@@ -337,15 +337,14 @@
     return pts.filter(p => isFinite(p[0]) && isFinite(p[1]));
   }
   const q = p => `latitude=${p[0].toFixed(4)}&longitude=${p[1].toFixed(4)}&timezone=Europe%2FParis&forecast_days=3`;
-  async function sourceAt(p, s, visDef) {
-    const a = await Data.getJSON(OM + q(p) + '&hourly=temperature_2m,precipitation,weather_code,visibility&models=' + s.id, {}, 20000);
-    return a.hourly.time.map((t, i) => ({ t, temp: a.hourly.temperature_2m[i], pluie: a.hourly.precipitation[i] || 0, code: a.hourly.weather_code[i], vis: a.hourly.visibility?.[i] ?? visDef[t] })).filter(x => x.temp != null);
-  }
+  // Open-Meteo est parfois surchargé : 2 essais
+  const omJSON = url => Data.getJSON(url, {}, 25000).catch(() => new Promise(r => setTimeout(r, 2000)).then(() => Data.getJSON(url, {}, 25000)));
   async function pointMeteo(p) {
-    const base = await Data.getJSON(OM + q(p) + '&hourly=visibility&daily=sunrise,sunset', {}, 20000);
-    const visDef = {}; base.hourly.time.forEach((t, i) => visDef[t] = base.hourly.visibility[i]);
-    const src = await Promise.all(SOURCES.map(s => sourceAt(p, s, visDef).catch(() => null)));
-    return { src, jours: base.daily.time.map((d, i) => ({ d, lever: base.daily.sunrise[i], coucher: base.daily.sunset[i] })) };
+    const [base, ...src] = await Promise.all([omJSON(OM + q(p) + '&hourly=visibility&daily=sunrise,sunset').catch(() => null),
+      ...SOURCES.map(s => omJSON(OM + q(p) + '&hourly=temperature_2m,precipitation,weather_code,visibility&models=' + s.id).catch(() => null))]);
+    const visDef = {}; if (base && base.hourly) base.hourly.time.forEach((t, i) => visDef[t] = base.hourly.visibility[i]);
+    return { src: src.map(a => a && a.hourly ? a.hourly.time.map((t, i) => ({ t, temp: a.hourly.temperature_2m[i], pluie: a.hourly.precipitation[i] || 0, code: a.hourly.weather_code[i], vis: a.hourly.visibility?.[i] ?? visDef[t] })).filter(x => x.temp != null) : null),
+      jours: base && base.daily ? base.daily.time.map((d, i) => ({ d, lever: base.daily.sunrise[i], coucher: base.daily.sunset[i] })) : [] };
   }
   // Zone > 10 km : pour chaque source, on garde le pire des 2 bouts
   function pire(hs) {
