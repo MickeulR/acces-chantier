@@ -105,7 +105,7 @@ window.PdfViewer = (() => {
   function paintTabs() {
     placeTabs();
     const T = $('pvTabs');
-    T.innerHTML = tabs.map((t, i) => { const r = i === cur ? rec : t.rec, d = i === cur ? dirty : t.dirty; return `<span class="pv-tab${i === cur ? ' on' : ''}" data-i="${i}"><b>${d ? '● ' : ''}${API.esc(r.nom.replace(/\.pdf$/i, ''))}</b><button type="button" data-x="${i}" title="Fermer ce PDF">✕</button></span>`; }).join('') +
+    T.innerHTML = tabs.map((t, i) => { const r = i === cur ? rec : t.rec, d = i === cur ? dirty : t.dirty; return `<span class="pv-tab${i === cur ? ' on' : ''}" data-i="${i}"><b>${d ? '● ' : ''}${API.esc(r.nom.replace(/\.pdf$/i, ''))}</b>${i === cur ? `<small class="pv-tpg">${API.esc($('pvPageNo').textContent)}</small>` : ''}<button type="button" data-x="${i}" title="Fermer ce PDF">✕</button></span>`; }).join('') +
       `<button type="button" class="pv-tadd" data-add="1" title="Ouvrir un autre PDF du chantier">＋</button>`;
     // nom complet sur 2 lignes au plus : la police rétrécit si besoin
     for (const b of T.querySelectorAll('.pv-tab b')) { let fs = 13; b.style.fontSize = fs + 'px'; while (b.scrollHeight > Math.ceil(fs * 1.2 * 2) + 1 && fs > 8) { fs -= 0.5; b.style.fontSize = fs + 'px'; } }
@@ -214,7 +214,7 @@ window.PdfViewer = (() => {
   let numRaf = 0;
   function apply() {
     $('pvPages').style.transform = `translate(${tx}px,${ty}px) scale(${z})`;
-    if (!numRaf) numRaf = requestAnimationFrame(() => { numRaf = 0; const c = curPage(), t = pages.length ? `${c + 1} / ${pages.length}` : ''; if ($('pvPageNo').textContent !== t) $('pvPageNo').textContent = t; });
+    if (!numRaf) numRaf = requestAnimationFrame(() => { numRaf = 0; const c = curPage(), t = pages.length ? `${c + 1} / ${pages.length}` : ''; if ($('pvPageNo').textContent !== t) $('pvPageNo').textContent = t; const g = document.querySelector('#pvTabs .pv-tab.on .pv-tpg'); if (g && g.textContent !== t) g.textContent = t; });
   }
   function curPage() {
     const mid = (-ty + $('pvView').clientHeight * 0.3) / z;

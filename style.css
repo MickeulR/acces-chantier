@@ -318,3 +318,8 @@ body.pv-open{overflow:hidden}
 .doc.drag{position:relative;z-index:5;opacity:.9;box-shadow:0 6px 18px #0005;background:var(--card)}
 .doc.dropb{box-shadow:inset 0 3px 0 #3b5bdb}.doc.dropa{box-shadow:inset 0 -3px 0 #3b5bdb}
 #dlgDocs.dropping{outline:3px dashed #3b5bdb;outline-offset:-6px}
+/* paysage : le nom est déjà dans l'onglet ; page / total dans l'onglet sélectionné */
+.pv-tpg{display:none}
+.pv-land .pv-top .pv-title{display:none}
+.pv-land .pv-tab .pv-tpg{display:block;flex:none;font-size:12px;font-weight:600;background:#ffffff33;border-radius:6px;padding:2px 6px;margin-left:8px;white-space:nowrap}
+.pv-land .pv-top .pv-tab{max-width:36vw}.pv-land .pv-top .pv-tab:only-of-type{max-width:60vw}
