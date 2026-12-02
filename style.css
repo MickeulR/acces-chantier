@@ -243,3 +243,32 @@ body.pv-open{overflow:hidden}
 .ddocs button{border:1px solid var(--line);background:var(--field);color:var(--text);border-radius:8px;padding:6px 8px;font:600 13px system-ui,sans-serif}
 .ddocs .dnote{flex-basis:100%;background:#fef3c7;color:#78350f;border-radius:8px;padding:5px 8px;font-size:13px}
 :root[data-theme=dark] .ddocs .dnote{background:#78350f;color:#fef3c7}
+/* lecteur PDF : retours v2 */
+.pv-tb.open{background:#3b5bdb;box-shadow:inset 0 -3px 0 #fff}
+#pvColor.open{background:#3b5bdb}
+.pv-ico{display:block}
+.pv-page canvas.pv-det{width:auto;height:auto}
+.pv-fonts{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:6px}
+.pv-fonts button{border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--text);padding:7px 2px;font-size:13px}
+.pv-fonts button.on{border-color:#3b5bdb;outline:2px solid #3b5bdb}
+.pv-flab{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;margin:4px 0 8px}.pv-flab select{flex:1;padding:6px}
+.pv-rotrow{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:6px 4px}
+.pv-rotrow span{flex:1;font-size:15px}
+.pv-menu .pv-rotrow button{display:inline-flex;align-items:center;justify-content:center;width:48px;height:40px;border:1px solid var(--line);border-radius:8px;background:var(--field);font-size:22px;padding:0}
+.pv-lst button.on{border-color:#3b5bdb;outline:2px solid #3b5bdb}
+@media (orientation:landscape) and (max-height:600px){
+  #pvColors{max-height:calc(100dvh - 120px);overflow:auto;scrollbar-width:none;padding:6px 12px}
+  #pvColors::-webkit-scrollbar{display:none}
+  #pvColors .pv-cgrid{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;align-items:start}
+  #pvColors .pv-ph{margin-bottom:2px}
+  #pvColors label{margin:3px 0 0}
+  #pvColors .pv-quick button{width:28px;height:28px}
+  #pvColors .pv-wheel{margin-top:4px;display:flex;align-items:center;gap:8px}
+  #pvColors .pv-wheel[hidden]{display:none}
+  #pvColors .pv-wheel canvas{width:min(120px,calc(100dvh - 250px));height:min(120px,calc(100dvh - 250px))}
+  #pvColors .pv-wheel label{flex:1}
+  #pvColors .pv-prev{height:24px;margin-top:4px}
+  #pvColors .pv-rec{margin-top:4px}
+  #pvColors .pv-fonts button{padding:4px 2px}
+  .pv-tall,.pv-menu{max-height:calc(100dvh - 130px)}
+}
