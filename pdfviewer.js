@@ -192,7 +192,7 @@ window.PdfViewer = (() => {
       }
       Object.assign(p.el.style, { top: p.top + 'px', left: p.left + 'px', width: p.w + 'px', height: p.h + 'px' });
       for (const s of [p.svg, p.hits]) { s.setAttribute('width', p.w); s.setAttribute('height', p.h); s.setAttribute('viewBox', `0 0 ${p.w} ${p.h}`); }
-      p.rendered = 0; if (p.det) { p.det.remove(); p.det = null; } drawAnnots(p);
+      p.rendered = 0; if (p.det) { p.det.remove(); p.det = null; } p.detR = null; drawAnnots(p);
     }
     box.style.height = top + 'px'; box.style.width = (baseW + 16) + 'px';
     clamp(); apply(); scheduleRender(0);
@@ -203,9 +203,10 @@ window.PdfViewer = (() => {
     tx = W <= v.clientWidth ? (v.clientWidth - W) / 2 : Math.min(0, Math.max(v.clientWidth - W, tx));
     ty = H <= v.clientHeight ? Math.max(0, Math.min(ty, 0)) : Math.min(0, Math.max(v.clientHeight - H, ty));
   }
+  let numRaf = 0;
   function apply() {
     $('pvPages').style.transform = `translate(${tx}px,${ty}px) scale(${z})`;
-    const cur = curPage(); $('pvPageNo').textContent = pages.length ? `${cur + 1} / ${pages.length}` : '';
+    if (!numRaf) numRaf = requestAnimationFrame(() => { numRaf = 0; const c = curPage(), t = pages.length ? `${c + 1} / ${pages.length}` : ''; if ($('pvPageNo').textContent !== t) $('pvPageNo').textContent = t; });
   }
   function curPage() {
     const mid = (-ty + $('pvView').clientHeight * 0.3) / z;
@@ -230,34 +231,52 @@ window.PdfViewer = (() => {
   }
   const paintFit = () => $('pvFitBtn').classList.toggle('open', !!avantFit);
   function scheduleRender(ms) { clearTimeout(renderTimer); renderTimer = setTimeout(renderVisible, ms); }
-  let rendering = false;
+  let rendering = false, renderGen = 0;
+  // rendu : fond de page à résolution fixe (aucun re-rendu pendant le zoom) + zone visible en haute définition,
+  // un peu plus large que l'écran pour que les petits déplacements restent nets ; tout rendu est annulé dès qu'un doigt touche l'écran
+  let task = null;
+  function stopRender() { if (task) { try { task.cancel(); } catch (e) { } task = null; } }
+  async function draw(p, cv, vp, transform) { task = p.page.render({ canvasContext: cv.getContext('2d'), viewport: vp, transform }); try { await task.promise; } finally { task = null; } }
   async function renderVisible() {
     if (rendering) { scheduleRender(80); return; }
+    if (ptrs.size || inertia) { scheduleRender(120); return; }
     rendering = true;
+    const gen = ++renderGen;
     try {
-      const v = $('pvView'), top = -ty / z, bot = top + v.clientHeight / z, left = -tx / z, right = left + v.clientWidth / z, dpr = Math.min(window.devicePixelRatio || 1, 3);
-      const base = Math.min(Math.max(1, Math.min(z, 1.5)) * dpr, 3000 / Math.max(1, baseW)); // page entière, résolution modérée
-      for (const p of pages) {
-        const vis = p.top + p.h > top - 600 && p.top < bot + 600;
-        if (!vis) { if (p.rendered) { p.cv.width = p.cv.height = 1; p.rendered = 0; } if (p.det) { p.det.remove(); p.det = null; } continue; }
-        if (!p.rendered || Math.abs(p.rendered - base) / base > 0.2) {
+      const v = $('pvView'), vh = v.clientHeight / z, vw = v.clientWidth / z, top = -ty / z, bot = top + vh, left = -tx / z, right = left + vw, dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const base = Math.min(1.5 * dpr, 3000 / Math.max(1, baseW));
+      const mid = (top + bot) / 2, near = p => Math.max(0, p.top - bot, top - (p.top + p.h));
+      const order = pages.slice().sort((a, b) => Math.abs(a.top + a.h / 2 - mid) - Math.abs(b.top + b.h / 2 - mid));
+      // libère les pages lointaines
+      for (const p of pages) if (near(p) > Math.max(4000, vh * 4)) { if (p.rendered) { p.cv.width = p.cv.height = 1; p.rendered = 0; } if (p.det) { p.det.remove(); p.det = null; p.detR = null; } }
+      // 1. fond des pages à l'écran, 2. zone nette, 3. fond des pages voisines
+      const k = z * dpr;
+      for (const pass of [0, 1, 2]) for (const p of order) {
+        if (gen !== renderGen) return;
+        const d = near(p), onScreen = d === 0;
+        if (pass === 0 && !onScreen) continue;
+        if (pass === 2 && (onScreen || d > Math.max(1500, vh * 1.5))) continue;
+        if (pass !== 1) {
+          if (p.rendered && Math.abs(p.rendered - base) / base < 0.05) continue;
           const vp = p.page.getViewport({ scale: p.scale * base, rotation: rotOf(p) });
           const cv = document.createElement('canvas'); cv.width = Math.floor(vp.width); cv.height = Math.floor(vp.height);
-          await p.page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
-          cv.className = 'pv-base'; p.cv.replaceWith(cv); p.cv = cv; p.rendered = base;
+          await draw(p, cv, vp);
+          cv.className = 'pv-base'; p.cv.replaceWith(cv); p.cv = cv; p.rendered = base; continue;
         }
-        // zone visible rendue à la résolution exacte de l'écran (texte et traits nets au zoom)
-        const k = z * dpr;
-        if (k <= base * 1.15) { if (p.det) { p.det.remove(); p.det = null; } continue; }
-        const rx = Math.max(0, left - p.left), ry = Math.max(0, top - p.top), rx2 = Math.min(p.w, right - p.left), ry2 = Math.min(p.h, bot - p.top);
-        if (rx2 <= rx || ry2 <= ry) { if (p.det) { p.det.remove(); p.det = null; } continue; }
+        if (!onScreen) continue;
+        if (k <= base * 1.1) { if (p.det) { p.det.remove(); p.det = null; p.detR = null; } continue; }
+        const mx = vw * 0.25, my = vh * 0.25;
+        const vx = Math.max(0, left - p.left), vy = Math.max(0, top - p.top), vx2 = Math.min(p.w, right - p.left), vy2 = Math.min(p.h, bot - p.top);
+        if (vx2 <= vx || vy2 <= vy) continue;
+        const o = p.detR; if (o && Math.abs(o.k - k) / k < 0.02 && o.x <= vx && o.y <= vy && o.x2 >= vx2 && o.y2 >= vy2) continue; // zone déjà nette
+        const rx = Math.max(0, vx - mx), ry = Math.max(0, vy - my), rx2 = Math.min(p.w, vx2 + mx), ry2 = Math.min(p.h, vy2 + my);
         const vp = p.page.getViewport({ scale: p.scale * k, rotation: rotOf(p) });
         const cv = document.createElement('canvas'); cv.width = Math.ceil((rx2 - rx) * k); cv.height = Math.ceil((ry2 - ry) * k);
-        await p.page.render({ canvasContext: cv.getContext('2d'), viewport: vp, transform: [1, 0, 0, 1, -rx * k, -ry * k] }).promise;
+        await draw(p, cv, vp, [1, 0, 0, 1, -rx * k, -ry * k]);
         cv.className = 'pv-det'; Object.assign(cv.style, { left: rx + 'px', top: ry + 'px', width: (rx2 - rx) + 'px', height: (ry2 - ry) + 'px' });
-        if (p.det) p.det.replaceWith(cv); else p.cv.after(cv); p.det = cv;
+        if (p.det) p.det.replaceWith(cv); else p.cv.after(cv); p.det = cv; p.detR = { k, x: rx, y: ry, x2: rx2, y2: ry2 };
       }
-    } catch (e) { /* page abandonnée */ } finally { rendering = false; }
+    } catch (e) { if (gen === renderGen) scheduleRender(150); } finally { rendering = false; }
   }
 
   /* ---------- Coordonnées ---------- */
@@ -414,7 +433,7 @@ window.PdfViewer = (() => {
     if (ouverts.length && !ptrs.size) { for (const id of ouverts) $(id).hidden = true; e.preventDefault(); return; }
     $('pvView').setPointerCapture(e.pointerId);
     ptrs.set(e.pointerId, [e.clientX, e.clientY]);
-    stopInertia();
+    stopInertia(); renderGen++; stopRender();
     if (avantFit && ptrs.size === 1) { avantFit = null; paintFit(); }
     if (ptrs.size === 2) { cancelDraw(); clearTimeout(lpTimer); const [a, b] = [...ptrs.values()]; gest = { type: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]), z, tx, ty, cx: (a[0] + b[0]) / 2, cy: (a[1] + b[1]) / 2 }; return; }
     if (ptrs.size > 2) return;
@@ -451,7 +470,7 @@ window.PdfViewer = (() => {
   }
   function onUp(e) {
     if (!ptrs.has(e.pointerId)) return;
-    ptrs.delete(e.pointerId); clearTimeout(lpTimer);
+    ptrs.delete(e.pointerId); clearTimeout(lpTimer); scheduleRender(150);
     if (!gest) return;
     if (gest.type === 'pinch') { if (ptrs.size === 0) { gest = null; scheduleRender(150); } else { const [k, v] = [...ptrs.entries()][0]; gest = { type: 'pan', sx: v[0], sy: v[1], lx: v[0], ly: v[1], moved: true }; void k; } return; }
     const g = gest; gest = null;
@@ -987,7 +1006,7 @@ window.PdfViewer = (() => {
     });
     v.addEventListener('contextmenu', e => e.preventDefault());
     v.addEventListener('pointerup', onUp); v.addEventListener('pointercancel', onUp);
-    v.addEventListener('wheel', e => { e.preventDefault(); if (e.ctrlKey) { const r = v.getBoundingClientRect(), nz = Math.max(0.3, Math.min(30, z * (e.deltaY < 0 ? 1.1 : 0.9))), ox = (e.clientX - r.left - tx) / z, oy = (e.clientY - r.top - ty) / z; z = nz; tx = e.clientX - r.left - ox * z; ty = e.clientY - r.top - oy * z; } else { ty -= e.deltaY; tx -= e.deltaX; } clamp(); apply(); scheduleRender(150); }, { passive: false });
+    v.addEventListener('wheel', e => { e.preventDefault(); renderGen++; stopRender(); if (e.ctrlKey) { const r = v.getBoundingClientRect(), nz = Math.max(0.3, Math.min(30, z * (e.deltaY < 0 ? 1.1 : 0.9))), ox = (e.clientX - r.left - tx) / z, oy = (e.clientY - r.top - ty) / z; z = nz; tx = e.clientX - r.left - ox * z; ty = e.clientY - r.top - oy * z; } else { ty -= e.deltaY; tx -= e.deltaX; } clamp(); apply(); scheduleRender(150); }, { passive: false });
     $('pvClose').onclick = hideViewer;
     $('dlgPdf').addEventListener('cancel', e => { e.preventDefault(); hideViewer(); });
     $('pvTabs').onclick = e => { const x = e.target.closest('[data-x]'); if (x) { closeTab(+x.dataset.x); return; } if (e.target.closest('[data-add]')) { const P = $('pvDocs'); if (!P.hidden) P.hidden = true; else pickDoc(); return; } const t = e.target.closest('[data-i]'); if (t) switchTo(+t.dataset.i); };
