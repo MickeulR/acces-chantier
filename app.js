@@ -397,7 +397,7 @@
   const docsExport = async list => Promise.all(list.map(async d => ({ id: d.id, ch: d.ch, nom: d.nom, taille: d.taille, ajout: d.ajout, data: await blobToData(d.blob), src: d.src ? await blobToData(d.src) : undefined, annots: d.annots, images: d.images, rot: d.rot, liens: d.liens, vue: d.vue })));
   const toPdfBlob = async u => new Blob([await (await fetch(u)).blob()], { type: 'application/pdf' });
   const docsImport = async list => { for (const d of list || []) { const { data, src, ...rest } = d; await DB.put('docs', { ...rest, blob: await toPdfBlob(data), src: src ? await toPdfBlob(src) : undefined }); } };
-  PdfViewer.init({ DB, toast, uid, esc, fmtDate, fmtPK: Data.fmtPK, chantier: () => current, onDocs: () => { if ($('dlgDocs').open) paintDocs(); paintDocsBtn(); } });
+  PdfViewer.init({ DB, toast, uid, esc, fmtDate, fmtPK: Data.fmtPK, chantier: () => current, openAcces: async (ch, key) => { if (!current || current.id !== ch) await openChantier(ch); if ($('dlgDocs').open) $('dlgDocs').close(); if (!current.acces.some(x => x.key === key)) { toast('Cet accès n\'existe plus dans le chantier.'); return; } openAcces(key); }, onDocs: () => { if ($('dlgDocs').open) paintDocs(); paintDocsBtn(); } });
 
   /* ---------- Météo : 3 sources via Open-Meteo (Météo-France AROME/ARPEGE, ICON allemand, ECMWF européen) ---------- */
   const OM = 'https://api.open-meteo.com/v1/forecast?';

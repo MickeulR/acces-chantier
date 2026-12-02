@@ -403,6 +403,8 @@ window.PdfViewer = (() => {
   function segD(q, a, b) { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / L)) : 0; return Math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy); }
   function onDown(e) {
     if (e.target.closest('.pv-float')) return;
+    const ouverts = ['pvSearch', 'pvThumbs', 'pvList', 'pvMore', 'pvColors', 'pvDocs'].filter(id => !$(id).hidden);
+    if (ouverts.length && !ptrs.size) { for (const id of ouverts) $(id).hidden = true; e.preventDefault(); return; }
     $('pvView').setPointerCapture(e.pointerId);
     ptrs.set(e.pointerId, [e.clientX, e.clientY]);
     stopInertia();
@@ -467,8 +469,8 @@ window.PdfViewer = (() => {
     if (tool === 'text') { editText(null, g.p, g.q); return; }
     if (tool === 'note') { openNote(null, g.p, g.q); return; }
     if (tool === 'photo') { pickPhoto(g.p, g.q); return; }
+    if (a && a.type === 'acces' && (!tool || tool === 'acces')) { const ch = rec.ch, key = a.key; hideViewer().then(() => API.openAcces && API.openAcces(ch, key)); return; }
     if (tool === 'acces') { placeAcces(g.p, g.q); return; }
-    if (a && a.type === 'acces' && !tool) API.toast('📍 ' + accesNom(a.key));
   }
   function doubleTap(cx, cy) {
     const r = $('pvView').getBoundingClientRect(), nz = z > 1.3 ? 1 : 2.5, ox = (cx - r.left - tx) / z, oy = (cy - r.top - ty) / z;
@@ -599,14 +601,16 @@ window.PdfViewer = (() => {
   function editText(a, p, q) {
     const d = $('pvTextDlg'), r = R('text');
     $('pvTextIn').value = a ? a.text : ''; $('pvTextTitle').textContent = a ? 'Modifier le texte' : 'Ajouter un texte';
-    const fs = $('pvTextFont'); fs.innerHTML = Object.entries(FONTS).map(([k, f]) => `<option value="${k}">${f.nom}</option>`).join(''); fs.value = (a && a.font) || r.font || 'helv';
-    const look = () => { const f = FONTS[fs.value] || FONTS.helv; Object.assign($('pvTextIn').style, { fontFamily: f.css, fontWeight: f.b }); }; fs.onchange = look; look();
+    const f0 = FONTS[(a && a.font) || r.font] || FONTS.helv; Object.assign($('pvTextIn').style, { fontFamily: f0.css, fontWeight: f0.b });
+    const sz = $('pvTextSize'); sz.value = Math.round((a && a.size) || r.size || 18);
+    const look = () => { $('pvTextSizeV').textContent = sz.value; $('pvTextIn').style.fontSize = Math.max(14, Math.min(40, +sz.value)) + 'px'; }; sz.oninput = look; look();
+    $('pvTextMinus').onclick = () => { sz.value = Math.max(+sz.min, +sz.value - 1); look(); }; $('pvTextPlus').onclick = () => { sz.value = Math.min(+sz.max, +sz.value + 1); look(); };
     d.showModal(); setTimeout(() => $('pvTextIn').focus(), 50);
     $('pvTextOk').onclick = () => {
       const v = $('pvTextIn').value.replace(/\s+$/, ''); d.close(); if (!v) return;
       pushUndo();
-      const font = fs.value; if (!a && font !== r.font) { reglages.text = { ...R('text'), font }; saveReglages(); }
-      if (a) { a.text = v; a.font = font; } else annots.push({ id: nid(), page: p.n, type: 'text', x: q[0], y: q[1], text: v, size: r.size, color: r.color, width: 1, opacity: r.opacity, rot: rotOf(p), font });
+      const size = +sz.value; if (!a && size !== r.size) { reglages.text = { ...R('text'), size }; saveReglages(); }
+      if (a) { a.text = v; a.size = size; } else annots.push({ id: nid(), page: p.n, type: 'text', x: q[0], y: q[1], text: v, size, color: r.color, width: 1, opacity: r.opacity, rot: rotOf(p), font: r.font || 'helv' });
       if (!a) noteRecent('text'); redraw(); changed();
     };
   }

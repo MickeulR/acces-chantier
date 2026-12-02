@@ -285,3 +285,8 @@ body.pv-open{overflow:hidden}
 .pv-dock[hidden]{display:none}
 .pv-dock b{background:#3b5bdb;border-radius:10px;padding:0 7px}
 .pv-dock small{font-size:12px;font-weight:500}
+/* fenêtres texte et note : en haut de l'écran, au-dessus du clavier */
+#pvTextDlg,#pvNoteDlg{margin:8px auto auto;max-height:calc(100dvh - 16px)}
+#pvTextDlg textarea{min-height:70px}
+.pv-flab input[type=range]{flex:1;min-width:0;padding:0}.pv-flab b{min-width:24px;text-align:center}
+.pv-szb{border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--text);width:38px;height:34px;font-weight:700}
