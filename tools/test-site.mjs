@@ -21,4 +21,17 @@ console.log('paths:', await p.$$eval('#map path', e => e.length), 'km:', await p
 console.log('db:', JSON.stringify(await p.evaluate(() => new Promise(r => { const q = indexedDB.open('acces-chantier'); q.onsuccess = () => { const g = q.result.transaction('chantiers').objectStore('chantiers').getAll(); g.onsuccess = () => { const c = g.result[0]; r({ poteaux: (c.poteaux || []).length, voies: (c.voies || []).length, sncf: c.acces.filter(a => a.sources.includes('SNCF')).map(a => a.nom) }); }; }; }))));
 console.log('cards:', await p.$$eval('#accesList .card', e => e.length));
 if (await p.$('#accesList .card')) { await p.click('#accesList .card'); await p.waitForTimeout(4000); console.log('fiche:', await p.textContent('#dTitle'), '| tuiles satellite chargées:', await p.$$eval('#dMap img.leaflet-tile-loaded', e => e.length)); }
+// lecteur PDF intégré
+try {
+  if (await p.isVisible('#dlg')) await p.click('#dlgForm .ico.close');
+  await p.click('#btnDocs'); await p.setInputFiles('#docIn', new URL('./test.pdf', import.meta.url).pathname); await p.waitForTimeout(800);
+  await p.click('#docList .doc .btn:not(.danger)');
+  await p.waitForFunction(() => document.querySelector('.pv-page canvas') && document.querySelector('.pv-page canvas').width > 10, null, { timeout: 30000 });
+  console.log('pdf: pages', await p.textContent('#pvPageNo'));
+  const v = await p.locator('#pvView').boundingBox();
+  await p.mouse.move(v.x + 60, v.y + 300); await p.mouse.down(); await p.waitForTimeout(700); await p.mouse.up(); await p.click('#pvRadial [data-t=ink]');
+  await p.mouse.move(v.x + 100, v.y + 300); await p.mouse.down(); for (let i = 0; i < 15; i++) await p.mouse.move(v.x + 100 + i * 10, v.y + 300 + i * 3); await p.mouse.up();
+  await p.click('#pvSave'); await p.click('#pvSaveDlg [data-v=copy]'); await p.waitForTimeout(4000);
+  console.log('pdf: enregistré', await p.textContent('#pvTitle'));
+} catch (e) { console.log('pdf: ERREUR', e.message.split('\n')[0]); }
 await b.close();

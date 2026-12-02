@@ -370,9 +370,9 @@
     box.innerHTML = list.length ? '' : '<div class="vide">Aucun PDF. Appuie sur + pour en ajouter un depuis ton téléphone.</div>';
     for (const d of list) {
       const row = document.createElement('div'); row.className = 'doc';
-      row.innerHTML = `<div class="dn">📄 ${esc(d.nom)}<small>${taille(d.taille)} · ajouté le ${fmtDate(d.ajout)}</small></div><button type="button" class="btn">Ouvrir</button><button type="button" class="btn danger">Retirer</button>`;
+      row.innerHTML = `<div class="dn">📄 ${esc(d.nom)}<small>${taille(d.taille)} · ajouté le ${fmtDate(d.ajout)}${d.annots && d.annots.length ? ` · ✎ ${d.annots.length} annotation${d.annots.length > 1 ? 's' : ''}` : ''}${d.liens && d.liens.length ? ` · 🔗 ${d.liens.length} accès` : ''}</small></div><button type="button" class="btn">Ouvrir</button><button type="button" class="btn danger">Retirer</button>`;
       const [bo, br] = row.querySelectorAll('button');
-      bo.onclick = () => { const u = URL.createObjectURL(d.blob); const a = document.createElement('a'); a.href = u; a.download = d.nom; toast('PDF envoyé à ton lecteur : appuie sur « Ouvrir » si Android le demande.', 5000); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 120000); };
+      bo.onclick = () => PdfViewer.open(d.id);
       br.onclick = async () => {
         if (br.dataset.armed !== '1') { br.dataset.armed = '1'; br.textContent = 'Confirmer'; setTimeout(() => { br.dataset.armed = ''; br.textContent = 'Retirer'; }, 4000); return; }
         await DB.del('docs', d.id); toast('PDF retiré du chantier'); paintDocs(); paintDocsBtn();
@@ -394,8 +394,10 @@
     paintDocs(); paintDocsBtn();
   };
   const blobToData = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
-  const docsExport = async list => Promise.all(list.map(async d => ({ id: d.id, ch: d.ch, nom: d.nom, taille: d.taille, ajout: d.ajout, data: await blobToData(d.blob) })));
-  const docsImport = async list => { for (const d of list || []) { const blob = await (await fetch(d.data)).blob(); await DB.put('docs', { id: d.id, ch: d.ch, nom: d.nom, taille: d.taille, ajout: d.ajout, blob: new Blob([blob], { type: 'application/pdf' }) }); } };
+  const docsExport = async list => Promise.all(list.map(async d => ({ id: d.id, ch: d.ch, nom: d.nom, taille: d.taille, ajout: d.ajout, data: await blobToData(d.blob), src: d.src ? await blobToData(d.src) : undefined, annots: d.annots, images: d.images, rot: d.rot, liens: d.liens, vue: d.vue })));
+  const toPdfBlob = async u => new Blob([await (await fetch(u)).blob()], { type: 'application/pdf' });
+  const docsImport = async list => { for (const d of list || []) { const { data, src, ...rest } = d; await DB.put('docs', { ...rest, blob: await toPdfBlob(data), src: src ? await toPdfBlob(src) : undefined }); } };
+  PdfViewer.init({ DB, toast, uid, esc, fmtDate, fmtPK: Data.fmtPK, chantier: () => current, onDocs: () => { if ($('dlgDocs').open) paintDocs(); paintDocsBtn(); } });
 
   /* ---------- Météo : 3 sources via Open-Meteo (Météo-France AROME/ARPEGE, ICON allemand, ECMWF européen) ---------- */
   const OM = 'https://api.open-meteo.com/v1/forecast?';
@@ -635,6 +637,13 @@
     $('dNom').value = a.nom; $('dCom').value = a.commentaire || ''; $('dPortail').checked = !!a.portail;
     $('dCode').checked = !!a.code; $('dCodeVal').value = a.code || ''; $('dCodeVal').hidden = !a.code;
     dlgPark = a.parking || ''; paintPark(); paintPhotos(a);
+    $('dDocs').hidden = true; $('dDocs').innerHTML = '';
+    PdfViewer.liensDe(a.key, current.id).then(ls => {
+      if (!ls.length || dlgKey !== a.key) return;
+      $('dDocs').innerHTML = ls.map((l, i) => `<button type="button" data-i="${i}">📄 ${esc(l.nom.replace(/\.pdf$/i, ''))} · p. ${l.page + 1}</button>`).join('') + ls.flatMap(l => l.notes.map(n => `<div class="dnote">💬 ${esc(n)} <small>(${esc(l.nom.replace(/\.pdf$/i, ''))} p. ${l.page + 1})</small></div>`)).join('');
+      for (const b of $('dDocs').querySelectorAll('button')) b.onclick = () => { const l = ls[+b.dataset.i]; PdfViewer.open(l.id, { page: l.page }); };
+      $('dDocs').hidden = false;
+    });
     paintSeg(); $('dlg').returnValue = ''; $('dlg').showModal();
     if (!miniMap) {
       miniMap = L.map('dMap', { zoomControl: false, attributionControl: true }); satLayer().addTo(miniMap);
