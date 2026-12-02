@@ -226,7 +226,7 @@ dialog .minimap,dialog .leaflet-container{touch-action:none}
 .pv-links{font-size:13px;padding:6px 4px;border-bottom:1px solid var(--line)}.pv-links span{display:block;margin:3px 0}.pv-links button{display:inline;width:auto;border:0;padding:0 4px;color:#dc2626;font-size:12px;text-decoration:underline}
 .pv-searchbar{display:flex;align-items:center;gap:4px;padding:6px;background:#1f2d4f}
 .pv-searchbar input{flex:1;min-width:0;padding:8px}.pv-searchbar button{border:0;background:#ffffff22;color:#fff;border-radius:8px;min-width:38px;height:38px;font-size:16px}.pv-searchbar span{font-size:12px;min-width:44px;text-align:center}
-.pv-sel{position:fixed;left:50%;transform:translateX(-50%);top:62px;display:flex;gap:4px;background:#14213d;border-radius:12px;padding:5px;box-shadow:0 4px 14px #0008;z-index:6}
+.pv-sel{position:fixed;left:50%;transform:translateX(-50%);top:104px;display:flex;gap:4px;background:#14213d;border-radius:12px;padding:5px;box-shadow:0 4px 14px #0008;z-index:6}
 .pv-sel button{border:0;background:#ffffff1a;color:#fff;border-radius:8px;padding:8px 9px;font:600 13px system-ui,sans-serif;white-space:nowrap}.pv-sel .pv-del{background:#b91c1c}
 .pv-radial{position:fixed;inset:0;z-index:7;background:#0004}
 .pv-rc{position:absolute;width:0;height:0}
@@ -272,3 +272,16 @@ body.pv-open{overflow:hidden}
   #pvColors .pv-fonts button{padding:4px 2px}
   .pv-tall,.pv-menu{max-height:calc(100dvh - 130px)}
 }
+/* onglets PDF */
+.pv-back{color:#14213d}
+.pv-tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding:4px 6px;background:#0f1a30;flex:none}
+.pv-tabs::-webkit-scrollbar{display:none}
+.pv-tab{display:flex;align-items:center;flex:none;max-width:44vw;background:#ffffff1a;border-radius:8px 8px 0 0;padding-left:10px;border-bottom:3px solid transparent}
+.pv-tab.on{background:#3b5bdb;border-bottom-color:#fff}
+.pv-tab b{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pv-tab button{border:0;background:transparent;color:#fff;width:34px;height:34px;font-size:15px;opacity:.85;flex:none}
+.pv-tadd{flex:none;border:0;border-radius:8px;background:#ffffff1a;color:#fff;width:38px;height:34px;font-size:20px}
+.pv-dock{position:fixed;right:14px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:900;display:flex;align-items:center;gap:5px;border:0;border-radius:24px;background:#14213d;color:#fff;padding:10px 14px;box-shadow:0 4px 14px #0006;font:600 14px system-ui,sans-serif}
+.pv-dock[hidden]{display:none}
+.pv-dock b{background:#3b5bdb;border-radius:10px;padding:0 7px}
+.pv-dock small{font-size:12px;font-weight:500}

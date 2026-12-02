@@ -60,7 +60,7 @@ window.PdfViewer = (() => {
   const GAP = 10; let lastW = 0;
   const snapshot = () => JSON.stringify({ annots, userRot });
   function pushUndo() { undoS.push(snapshot()); redoS = []; }
-  function changed() { dirty = snapshot() !== savedJSON; paintBar(); clearTimeout(draftTimer); draftTimer = setTimeout(saveDraft, 800); }
+  function changed() { const d0 = dirty; dirty = snapshot() !== savedJSON; paintBar(); if (d0 !== dirty) paintTabs(); clearTimeout(draftTimer); draftTimer = setTimeout(saveDraft, 800); }
   async function saveDraft() {
     if (!rec) return;
     const all = await API.DB.all('docs'), r = all.find(d => d.id === rec.id); if (!r) return;
@@ -68,12 +68,87 @@ window.PdfViewer = (() => {
   }
   const usedImages = () => { const o = {}; for (const a of annots) if (a.img && images[a.img]) o[a.img] = images[a.img]; return o; };
 
+  /* ---------- Onglets : plusieurs PDF ouverts en même temps ---------- */
+  const MAXTABS = 5;
+  let tabs = [], cur = -1; // tabs[cur] est l'onglet affiché ; son état vit dans les variables ci-dessus
+  const stash = () => ({ doc, rec, pages, annots, images, userRot, z, tx, ty, baseW, dirty, savedJSON, undoS, redoS, avantFit, box: $('pvPages') });
+  function unstash(t) { ({ doc, rec, pages, annots, images, userRot, z, tx, ty, baseW, dirty, savedJSON, undoS, redoS, avantFit } = t); }
+  async function flushDraft() { if (draftTimer) { clearTimeout(draftTimer); draftTimer = null; await saveDraft(); } }
+  function resetUi() { tool = null; selId = null; searchHits = []; searchIdx = -1; draft = null; closePanels(); $('pvView').classList.remove('drawing'); $('pvQn').textContent = ''; }
+  function swapBox(box) { const old = $('pvPages'); if (old === box) return; old.removeAttribute('id'); box.id = 'pvPages'; old.replaceWith(box); }
+  async function leave() { if (cur < 0) return; await flushDraft(); tabs[cur] = stash(); }
+  async function switchTo(i) {
+    if (i === cur && $('dlgPdf').open) return;
+    await leave(); cur = i; unstash(tabs[i]); swapBox(tabs[i].box); resetUi();
+    for (const p of pages) for (const h of [p.hits]) h.innerHTML = '';
+    $('pvTitle').textContent = rec.nom;
+    show();
+    if (Math.abs($('pvView').clientWidth - lastW) > 1) { const c = curPage(); layout(); gotoPage(c, true); } else { clamp(); apply(); scheduleRender(0); }
+    paintBar(); paintTabs();
+  }
+  function show() { if (!$('dlgPdf').open) { $('dlgPdf').showModal(); document.body.classList.add('pv-open'); } }
+  // retour à l'appli : les PDF restent ouverts (bouton 📄 pour revenir)
+  async function hideViewer() {
+    if (cur >= 0) { await flushDraft(); saveVue(); tabs[cur] = stash(); }
+    fullscreen(false); closePanels(); $('dlgPdf').close(); document.body.classList.remove('pv-open'); paintDock(); API.onDocs && API.onDocs();
+  }
+  async function saveVue() { try { const all = await API.DB.all('docs'), r = all.find(x => x.id === rec.id); if (r) { r.vue = { page: curPage(), zoom: Math.round(z * 100) / 100 }; await API.DB.put('docs', r); } } catch (e) { } }
+  function paintTabs() {
+    const T = $('pvTabs');
+    T.innerHTML = tabs.map((t, i) => { const r = i === cur ? rec : t.rec, d = i === cur ? dirty : t.dirty; return `<span class="pv-tab${i === cur ? ' on' : ''}" data-i="${i}"><b>${d ? '● ' : ''}${API.esc(r.nom.replace(/\.pdf$/i, ''))}</b><button type="button" data-x="${i}" title="Fermer ce PDF">✕</button></span>`; }).join('') +
+      `<button type="button" class="pv-tadd" data-add="1" title="Ouvrir un autre PDF du chantier">＋</button>`;
+    const on = T.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  function paintDock() {
+    const D = $('pvDock'); if (!D) return; D.hidden = !tabs.length;
+    D.innerHTML = `📄<b>${tabs.length}</b><small>PDF ouvert${tabs.length > 1 ? 's' : ''}</small>`;
+  }
+  async function closeTab(i) {
+    if (i !== cur) await switchTo(i);
+    if (dirty) {
+      const v = await new Promise(res => { const d = $('pvQuitDlg'); d.showModal(); d.onclick = e => { const b = e.target.closest('button'); if (b) { d.close(); res(b.dataset.v); } }; });
+      if (v === 'stay') return;
+      if (v === 'save' && !(await save())) return;
+      if (v === 'quit') { dirty = false; clearTimeout(draftTimer); draftTimer = null; const all = await API.DB.all('docs'), r = all.find(x => x.id === rec.id); if (r) { r.brouillon = null; await API.DB.put('docs', r); } }
+    }
+    await flushDraft(); await saveVue();
+    if (doc) doc.destroy();
+    tabs.splice(cur, 1); cur = -1; doc = null; pages = [];
+    if (tabs.length) { await switchTo(Math.min(i, tabs.length - 1)); }
+    else { const b = document.createElement('div'); b.className = 'pv-pages'; swapBox(b); fullscreen(false); closePanels(); $('dlgPdf').close(); document.body.classList.remove('pv-open'); API.onDocs && API.onDocs(); }
+    paintDock();
+  }
+  async function pickDoc() {
+    const c = API.chantier(), P = $('pvDocs'); closePanels(); P.hidden = false;
+    const open = new Set(tabs.map((t, i) => (i === cur ? rec : t.rec).id));
+    const list = (await API.DB.all('docs')).filter(d => c && d.ch === c.id);
+    P.innerHTML = `<div class="pv-ph"><b>Ouvrir un PDF du chantier</b></div>` + (list.length ? list.map(d => `<button type="button" data-id="${d.id}">${open.has(d.id) ? '✓ ' : '📄 '}${API.esc(d.nom)}</button>`).join('') : '<p class="pv-empty">Aucun PDF dans ce chantier.</p>');
+    P.onclick = e => { const b = e.target.closest('[data-id]'); if (!b) return; P.hidden = true; open_(b.dataset.id); };
+  }
+
   /* ---------- Ouverture ---------- */
-  async function open(docId, opts = {}) {
-    const all = await API.DB.all('docs'); rec = all.find(d => d.id === docId); if (!rec) return API.toast('PDF introuvable');
-    $('dlgPdf').showModal(); document.body.classList.add('pv-open');
+  async function open(docId, opts = {}) { return open_(docId, opts); }
+  async function open_(docId, opts = {}) {
+    // déjà ouvert : on bascule sur son onglet
+    const k = tabs.findIndex((t, i) => (i === cur ? rec : t.rec).id === docId);
+    if (k >= 0) {
+      await switchTo(k);
+      if (opts.pt && pages[opts.page]) { z = 2.5; centerOn(pages[opts.page], opts.pt, 0.5); } else if (opts.page != null) gotoPage(opts.page, true);
+      return;
+    }
+    const all = await API.DB.all('docs'), r0 = all.find(d => d.id === docId); if (!r0) return API.toast('PDF introuvable');
+    if (tabs.length >= MAXTABS) {
+      const j = tabs.findIndex((t, i) => i !== cur && !t.dirty);
+      if (j < 0) return API.toast(`${MAXTABS} PDF déjà ouverts : ferme-en un (✕ sur son onglet).`, 4000);
+      await leave(); const t = tabs[j]; if (t.doc) t.doc.destroy(); tabs.splice(j, 1); if (j < cur) cur--; unstash(tabs[cur]);
+    }
+    await leave();
+    rec = r0; doc = null; pages = []; annots = []; images = {}; userRot = {}; avantFit = null; dirty = false;
+    const box = document.createElement('div'); box.className = 'pv-pages'; swapBox(box);
+    tabs.push(null); cur = tabs.length - 1; tabs[cur] = stash();
+    show(); paintTabs(); paintDock();
     $('pvTitle').textContent = rec.nom; $('pvPages').innerHTML = '<div class="pv-wait">Ouverture du PDF…</div>';
-    tool = null; selId = null; hide = false; undoS = []; redoS = []; searchHits = []; z = 1; tx = ty = 0; closePanels(); $('pvView').classList.remove('drawing');
+    resetUi(); hide = false; undoS = []; redoS = []; z = 1; tx = ty = 0;
     try {
       const lib = await loadPdfjs();
       const data = new Uint8Array(await (rec.src || rec.blob).arrayBuffer());
@@ -83,13 +158,14 @@ window.PdfViewer = (() => {
     savedJSON = snapshot();
     if (rec.brouillon && rec.brouillon.annots) { annots = rec.brouillon.annots; userRot = rec.brouillon.userRot || {}; Object.assign(images, rec.brouillon.images || {}); API.toast('Modifications non enregistrées retrouvées.', 4000); }
     dirty = snapshot() !== savedJSON;
-    pages = [];
-    for (let i = 1; i <= doc.numPages; i++) pages.push({ n: i - 1, page: await doc.getPage(i) });
+    const ps = [];
+    for (let i = 1; i <= doc.numPages; i++) ps.push({ n: i - 1, page: await doc.getPage(i) });
+    pages = ps;
     layout(true);
     const v = opts.page != null ? { page: opts.page, zoom: 1 } : (rec.vue || { page: 0, zoom: 1 });
     z = Math.max(1, Math.min(6, v.zoom || 1)); gotoPage(Math.min(pages.length - 1, v.page || 0), true);
     if (opts.pt && pages[opts.page]) { z = 2.5; centerOn(pages[opts.page], opts.pt, 0.5); }
-    paintBar();
+    tabs[cur] = stash(); paintBar(); paintTabs();
   }
 
   /* ---------- Mise en page ---------- */
@@ -631,7 +707,7 @@ window.PdfViewer = (() => {
   function hsv(h, s, v) { const f = n => { const k = (n + h / 60) % 6; return Math.round(255 * (v - v * s * Math.max(0, Math.min(k, 4 - k, 1)))); }; return [f(5), f(3), f(1)]; }
 
   /* ---------- Panneaux : miniatures, recherche, liste, menu ---------- */
-  function closePanels() { for (const id of ['pvColors', 'pvThumbs', 'pvList', 'pvMore', 'pvSearch', 'pvRadial', 'pvSel']) $(id).hidden = true; }
+  function closePanels() { for (const id of ['pvDocs', 'pvColors', 'pvThumbs', 'pvList', 'pvMore', 'pvSearch', 'pvRadial', 'pvSel']) $(id).hidden = true; }
   async function openThumbs() {
     const P = $('pvThumbs'); closePanels(); P.hidden = false;
     P.innerHTML = '<div class="pv-ph"><b>Pages</b></div><div class="pv-tgrid"></div>';
@@ -831,7 +907,7 @@ window.PdfViewer = (() => {
         Object.assign(r, data, { blob, taille: blob.size, src: r.src || r.blob }); await API.DB.put('docs', r); rec = r;
         API.toast(mode === 'replace' ? 'Original remplacé par la version annotée' : 'Enregistré');
       }
-      savedJSON = snapshot(); dirty = false; paintBar(); API.onDocs && API.onDocs(); return true;
+      savedJSON = snapshot(); dirty = false; paintBar(); paintTabs(); API.onDocs && API.onDocs(); return true;
     } catch (e) { API.toast('Enregistrement impossible : ' + e.message, 5000); return false; }
     finally { $('pvSave').classList.remove('busy'); }
   }
@@ -856,20 +932,6 @@ window.PdfViewer = (() => {
     cv.toBlob(b => shareFile(b, rec.nom.replace(/\.pdf$/i, '') + ` - page ${p.n + 1}.png`, 'Page ' + (p.n + 1)), 'image/png');
   }
 
-  /* ---------- Fermeture ---------- */
-  async function close() {
-    if (dirty) {
-      const v = await new Promise(res => { const d = $('pvQuitDlg'); d.showModal(); d.onclick = e => { const b = e.target.closest('button'); if (b) { d.close(); res(b.dataset.v); } }; });
-      if (v === 'stay') return;
-      if (v === 'save' && !(await save())) return;
-      if (v === 'quit') { dirty = false; const all = await API.DB.all('docs'), r = all.find(x => x.id === rec.id); if (r) { r.brouillon = null; await API.DB.put('docs', r); } }
-    }
-    clearTimeout(draftTimer);
-    try { const all = await API.DB.all('docs'), r = all.find(x => x.id === rec.id); if (r) { r.vue = { page: curPage(), zoom: Math.round(z * 100) / 100 }; await API.DB.put('docs', r); } } catch (e) { }
-    fullscreen(false); closePanels(); $('dlgPdf').close(); document.body.classList.remove('pv-open');
-    if (doc) { doc.destroy(); doc = null; } pages = []; API.onDocs && API.onDocs();
-  }
-
   /* ---------- Branchements ---------- */
   function init(api) {
     API = api;
@@ -881,8 +943,10 @@ window.PdfViewer = (() => {
     v.addEventListener('contextmenu', e => e.preventDefault());
     v.addEventListener('pointerup', onUp); v.addEventListener('pointercancel', onUp);
     v.addEventListener('wheel', e => { e.preventDefault(); if (e.ctrlKey) { const r = v.getBoundingClientRect(), nz = Math.max(0.3, Math.min(12, z * (e.deltaY < 0 ? 1.1 : 0.9))), ox = (e.clientX - r.left - tx) / z, oy = (e.clientY - r.top - ty) / z; z = nz; tx = e.clientX - r.left - ox * z; ty = e.clientY - r.top - oy * z; } else { ty -= e.deltaY; tx -= e.deltaX; } clamp(); apply(); scheduleRender(150); }, { passive: false });
-    $('pvClose').onclick = close;
-    $('dlgPdf').addEventListener('cancel', e => { e.preventDefault(); close(); });
+    $('pvClose').onclick = hideViewer;
+    $('dlgPdf').addEventListener('cancel', e => { e.preventDefault(); hideViewer(); });
+    $('pvTabs').onclick = e => { const x = e.target.closest('[data-x]'); if (x) { closeTab(+x.dataset.x); return; } if (e.target.closest('[data-add]')) { const P = $('pvDocs'); if (!P.hidden) P.hidden = true; else pickDoc(); return; } const t = e.target.closest('[data-i]'); if (t) switchTo(+t.dataset.i); };
+    $('pvDock').onclick = () => { if (tabs.length) switchTo(cur >= 0 ? cur : 0); };
     $('pvUndo').onclick = undo; $('pvRedo').onclick = redo;
     $('pvEraser').onclick = () => setTool(tool === 'eraser' ? null : 'eraser');
     $('pvTool').onclick = () => { if (tool && tool !== 'eraser') setTool(null); else { const r = $('pvTool').getBoundingClientRect(); radial(r.left + r.width / 2, r.top - 130, null, null); } };

@@ -165,9 +165,10 @@
     </div>
   </div>
 </dialog>
+<button type="button" id="pvDock" class="pv-dock" hidden></button>
 <dialog id="dlgPdf" class="pv-dlg">
   <div class="pv-top">
-    <button type="button" id="pvClose" class="ico close" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <button type="button" id="pvClose" class="ico pv-back" aria-label="Revenir au chantier" title="Revenir au chantier (les PDF restent ouverts)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
     <div class="pv-title"><b id="pvTitle"></b><span id="pvPageNo"></span></div>
     <button type="button" id="pvFitBtn" class="pv-tb" title="Zoom étendu : page entière">⤢</button>
     <button type="button" id="pvSearchBtn" class="pv-tb" title="Rechercher">🔍</button>
@@ -175,6 +176,7 @@
     <button type="button" id="pvListBtn" class="pv-tb" title="Annotations">☰</button>
     <button type="button" id="pvMoreBtn" class="pv-tb" title="Plus">⋮</button>
   </div>
+  <div id="pvTabs" class="pv-tabs"></div>
   <div id="pvSearch" class="pv-searchbar pv-float" hidden><input id="pvQ" placeholder="Rechercher dans le PDF" enterkeyhint="search"><button type="button" id="pvQgo">🔍</button><button type="button" id="pvQprev">‹</button><span id="pvQn"></span><button type="button" id="pvQnext">›</button></div>
   <div id="pvView" class="pv-view"><div id="pvPages" class="pv-pages"></div></div>
   <div id="pvSel" class="pv-sel pv-float" hidden><button type="button" data-s="dup">⧉ Dupliquer</button><button type="button" data-s="edit">✎ Texte</button><button type="button" data-s="color">🎨 Réglages</button><button type="button" data-s="del" class="pv-del">🗑 Supprimer</button><button type="button" data-s="ok">✓</button></div>
@@ -192,6 +194,7 @@
   <div id="pvList" class="pv-panel pv-float pv-tall" hidden></div>
   <div id="pvMore" class="pv-panel pv-float pv-menu" hidden></div>
   <div id="pvRadial" class="pv-radial pv-float" hidden></div>
+  <div id="pvDocs" class="pv-panel pv-float pv-menu" hidden></div>
   <button type="button" id="pvExitFull" class="pv-exitfull pv-float" hidden>⤡</button>
   <input type="file" id="pvPhotoIn" accept="image/*" capture="environment" hidden>
 </dialog>
