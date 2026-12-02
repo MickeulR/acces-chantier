@@ -58,7 +58,7 @@ window.PdfViewer = (() => {
   let z = 1, tx = 0, ty = 0, baseW = 0, hide = false, night = false, dirty = false, savedJSON = '[]';
   let undoS = [], redoS = [], draftTimer = null, renderTimer = null, searchHits = [], searchIdx = -1;
   const GAP = 10; let lastW = 0;
-  const snapshot = () => JSON.stringify({ annots, userRot });
+  const snapshot = () => JSON.stringify({ annots, userRot }, (k, v) => k === '_edit' ? undefined : v);
   function pushUndo() { undoS.push(snapshot()); redoS = []; }
   function changed() { const d0 = dirty; dirty = snapshot() !== savedJSON; paintBar(); if (d0 !== dirty) paintTabs(); clearTimeout(draftTimer); draftTimer = setTimeout(saveDraft, 800); }
   async function saveDraft() {
@@ -78,6 +78,7 @@ window.PdfViewer = (() => {
   function swapBox(box) { const old = $('pvPages'); if (old === box) return; old.removeAttribute('id'); box.id = 'pvPages'; old.replaceWith(box); }
   async function leave() { if (cur < 0) return; await flushDraft(); tabs[cur] = stash(); }
   async function switchTo(i) {
+    if (ed) commitText();
     if (i === cur && $('dlgPdf').open) return;
     await leave(); cur = i; unstash(tabs[i]); swapBox(tabs[i].box); resetUi();
     for (const p of pages) for (const h of [p.hits]) h.innerHTML = '';
@@ -89,6 +90,7 @@ window.PdfViewer = (() => {
   function show() { if (!$('dlgPdf').open) { $('dlgPdf').showModal(); document.body.classList.add('pv-open'); } }
   // retour à l'appli : les PDF restent ouverts (bouton 📄 pour revenir)
   async function hideViewer() {
+    if (ed) commitText();
     if (cur >= 0) { await flushDraft(); saveVue(); tabs[cur] = stash(); }
     fullscreen(false); closePanels(); $('dlgPdf').close(); document.body.classList.remove('pv-open'); paintDock(); API.onDocs && API.onDocs();
   }
@@ -97,6 +99,8 @@ window.PdfViewer = (() => {
     const T = $('pvTabs');
     T.innerHTML = tabs.map((t, i) => { const r = i === cur ? rec : t.rec, d = i === cur ? dirty : t.dirty; return `<span class="pv-tab${i === cur ? ' on' : ''}" data-i="${i}"><b>${d ? '● ' : ''}${API.esc(r.nom.replace(/\.pdf$/i, ''))}</b><button type="button" data-x="${i}" title="Fermer ce PDF">✕</button></span>`; }).join('') +
       `<button type="button" class="pv-tadd" data-add="1" title="Ouvrir un autre PDF du chantier">＋</button>`;
+    // nom complet sur 2 lignes au plus : la police rétrécit si besoin
+    for (const b of T.querySelectorAll('.pv-tab b')) { let fs = 13; b.style.fontSize = fs + 'px'; while (b.scrollHeight > Math.ceil(fs * 1.2 * 2) + 1 && fs > 8) { fs -= 0.5; b.style.fontSize = fs + 'px'; } }
     const on = T.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   function paintDock() {
@@ -104,6 +108,7 @@ window.PdfViewer = (() => {
     D.innerHTML = `📄<b>${tabs.length}</b><small>PDF ouvert${tabs.length > 1 ? 's' : ''}</small>`;
   }
   async function closeTab(i) {
+    if (ed) commitText();
     if (i !== cur) await switchTo(i);
     if (dirty) {
       const v = await new Promise(res => { const d = $('pvQuitDlg'); d.showModal(); d.onclick = e => { const b = e.target.closest('button'); if (b) { d.close(); res(b.dataset.v); } }; });
@@ -129,6 +134,7 @@ window.PdfViewer = (() => {
   /* ---------- Ouverture ---------- */
   async function open(docId, opts = {}) { return open_(docId, opts); }
   async function open_(docId, opts = {}) {
+    if (ed) commitText();
     // déjà ouvert : on bascule sur son onglet
     const k = tabs.findIndex((t, i) => (i === cur ? rec : t.rec).id === docId);
     if (k >= 0) {
@@ -339,7 +345,7 @@ window.PdfViewer = (() => {
   function el(tag, attrs, parent) { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
   function drawAnnots(p) {
     const g = p.svg; g.innerHTML = ''; if (hide) return;
-    for (const a of annots) if (a.page === p.n) drawOne(p, a, g);
+    for (const a of annots) if (a.page === p.n && !a._edit) drawOne(p, a, g);
     const s = annots.find(a => a.id === selId && a.page === p.n);
     if (s) {
       const [x0, y0, x1, y1] = bbox(s), A = toV(p, [x0, y0]), B = toV(p, [x1, y1]);
@@ -403,6 +409,7 @@ window.PdfViewer = (() => {
   function segD(q, a, b) { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / L)) : 0; return Math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy); }
   function onDown(e) {
     if (e.target.closest('.pv-float')) return;
+    if (ed) { commitText(); e.preventDefault(); return; }
     const ouverts = ['pvSearch', 'pvThumbs', 'pvList', 'pvMore', 'pvColors', 'pvDocs'].filter(id => !$(id).hidden);
     if (ouverts.length && !ptrs.size) { for (const id of ouverts) $(id).hidden = true; e.preventDefault(); return; }
     $('pvView').setPointerCapture(e.pointerId);
@@ -431,7 +438,7 @@ window.PdfViewer = (() => {
     if (!gest) return;
     if (gest.type === 'pinch' && ptrs.size >= 2) {
       const [a, b] = [...ptrs.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2;
-      const nz = Math.max(0.3, Math.min(12, gest.z * d / gest.d)), r = $('pvView').getBoundingClientRect();
+      const nz = Math.max(0.3, Math.min(30, gest.z * d / gest.d)), r = $('pvView').getBoundingClientRect();
       const ox = (gest.cx - r.left - gest.tx) / gest.z, oy = (gest.cy - r.top - gest.ty) / gest.z;
       z = nz; tx = cx - r.left - ox * z; ty = cy - r.top - oy * z; clamp(); apply(); return;
     }
@@ -598,21 +605,49 @@ window.PdfViewer = (() => {
   }
 
   /* ---------- Texte, notes, photo ---------- */
+  // texte tapé directement sur le PDF ; la barre du haut ne sert qu'à la taille, Annuler et OK
+  let ed = null;
   function editText(a, p, q) {
-    const d = $('pvTextDlg'), r = R('text');
-    $('pvTextIn').value = a ? a.text : ''; $('pvTextTitle').textContent = a ? 'Modifier le texte' : 'Ajouter un texte';
-    const f0 = FONTS[(a && a.font) || r.font] || FONTS.helv; Object.assign($('pvTextIn').style, { fontFamily: f0.css, fontWeight: f0.b });
-    const sz = $('pvTextSize'); sz.value = Math.round((a && a.size) || r.size || 18);
-    const look = () => { $('pvTextSizeV').textContent = sz.value; $('pvTextIn').style.fontSize = Math.max(14, Math.min(40, +sz.value)) + 'px'; }; sz.oninput = look; look();
-    $('pvTextMinus').onclick = () => { sz.value = Math.max(+sz.min, +sz.value - 1); look(); }; $('pvTextPlus').onclick = () => { sz.value = Math.min(+sz.max, +sz.value + 1); look(); };
-    d.showModal(); setTimeout(() => $('pvTextIn').focus(), 50);
-    $('pvTextOk').onclick = () => {
-      const v = $('pvTextIn').value.replace(/\s+$/, ''); d.close(); if (!v) return;
-      pushUndo();
-      const size = +sz.value; if (!a && size !== r.size) { reglages.text = { ...R('text'), size }; saveReglages(); }
-      if (a) { a.text = v; a.size = size; } else annots.push({ id: nid(), page: p.n, type: 'text', x: q[0], y: q[1], text: v, size, color: r.color, width: 1, opacity: r.opacity, rot: rotOf(p), font: r.font || 'helv' });
-      if (!a) noteRecent('text'); redraw(); changed();
-    };
+    if (ed) commitText();
+    const r = R('text');
+    if (a) { p = pages[a.page]; q = [a.x, a.y]; }
+    const st = { a, p, q, size: Math.round((a && a.size) || r.size || 18), color: a ? a.color : r.color, opacity: a ? (a.opacity ?? 1) : r.opacity, font: (a && a.font) || r.font || 'helv', rot: a ? (a.rot || 0) : rotOf(p) };
+    const ta = $('pvTextEd'); ta.value = a ? a.text : ''; ta.hidden = false;
+    const f = FONTS[st.font] || FONTS.helv;
+    Object.assign(ta.style, { fontFamily: f.css, fontWeight: f.b, color: st.color, opacity: st.opacity });
+    ed = st; if (a) { a._edit = true; redraw(a.page); }
+    const sz = $('pvTextSize'); sz.value = st.size;
+    const look = () => { st.size = +sz.value; $('pvTextSizeV').textContent = sz.value; placeEd(); }; sz.oninput = look;
+    $('pvTextMinus').onclick = () => { sz.value = Math.max(+sz.min, +sz.value - 1); look(); ta.focus(); }; $('pvTextPlus').onclick = () => { sz.value = Math.min(+sz.max, +sz.value + 1); look(); ta.focus(); };
+    $('pvTextOk').onclick = () => commitText(); $('pvTextCancel').onclick = () => commitText(true);
+    ta.oninput = placeEd;
+    $('pvTextBar').hidden = false; look();
+    ta.focus({ preventScroll: true }); setTimeout(() => { ta.focus({ preventScroll: true }); keepVisible(); }, 60);
+  }
+  function placeEd() {
+    if (!ed) return; const { p, q } = ed, ta = $('pvTextEd'), V = toV(p, q), k = p.scale * z, fs = ed.size * k;
+    const ang = (rotOf(p) - ed.rot + 360) % 360;
+    Object.assign(ta.style, { left: (tx + (p.left + V[0]) * z) + 'px', top: (ty + (p.top + V[1]) * z - fs * 0.05) + 'px', fontSize: fs + 'px', lineHeight: (fs * 1.2) + 'px', transform: ang ? `rotate(${ang}deg)` : '' });
+    ta.style.width = '1px'; ta.style.height = '1px';
+    ta.style.width = Math.max(fs * 2, ta.scrollWidth + fs * 0.6) + 'px'; ta.style.height = Math.max(fs * 1.2, ta.scrollHeight) + 'px';
+  }
+  // le clavier ne doit pas cacher le texte en cours : on remonte la page juste ce qu'il faut
+  function keepVisible() {
+    if (!ed) return; const ta = $('pvTextEd'), r = ta.getBoundingClientRect(), vv = window.visualViewport, H = vv ? vv.height + vv.offsetTop : innerHeight;
+    const bar = $('pvTextBar').getBoundingClientRect().bottom;
+    if (r.bottom > H - 12) { ty -= r.bottom - (H - 12); apply(); placeEd(); }
+    else if (r.top < bar + 6) { ty += bar + 6 - r.top; apply(); placeEd(); }
+  }
+  function commitText(cancel) {
+    if (!ed) return; const st = ed; ed = null;
+    const ta = $('pvTextEd'), v = ta.value.replace(/\s+$/, ''); ta.hidden = true; ta.blur(); $('pvTextBar').hidden = true;
+    if (st.a) delete st.a._edit;
+    if (!cancel && v) {
+      const r = R('text'); if (!st.a && st.size !== r.size) { reglages.text = { ...R('text'), size: st.size }; saveReglages(); }
+      if (st.a) { if (st.a.text !== v || st.a.size !== st.size) { pushUndo(); st.a.text = v; st.a.size = st.size; changed(); } }
+      else { pushUndo(); annots.push({ id: nid(), page: st.p.n, type: 'text', x: st.q[0], y: st.q[1], text: v, size: st.size, color: st.color, width: 1, opacity: st.opacity, rot: st.rot, font: st.font }); noteRecent('text'); changed(); }
+    }
+    redraw();
   }
   function openNote(a, p, q) {
     const d = $('pvNoteDlg');
@@ -769,7 +804,12 @@ window.PdfViewer = (() => {
     const P = $('pvList'); closePanels(); P.hidden = false;
     const list = annots.slice().sort((a, b) => a.page - b.page);
     P.innerHTML = `<div class="pv-ph"><b>Annotations (${list.length})</b></div>` +
-      (list.length ? '<div class="pv-lst">' + list.map(a => `<button type="button" data-id="${a.id}"><span class="pv-lp">p. ${a.page + 1}</span><span>${TOOLS[a.type] ? TOOLS[a.type].ico : ''} ${TYPE_NOM(a.type)}</span><i style="background:${a.color}"></i>${a.text ? `<em>${API.esc(a.text.slice(0, 80))}</em>` : ''}</button>`).join('') + '</div>' : '<p class="pv-empty">Aucune annotation.</p>');
+      (list.length ? '<div class="pv-lst">' + list.map(a => `<div class="pv-li"><button type="button" data-id="${a.id}"><span class="pv-lp">p. ${a.page + 1}</span><span>${TOOLS[a.type] ? TOOLS[a.type].ico : ''} ${TYPE_NOM(a.type)}</span><i style="background:${a.color}"></i>${a.type === 'acces' ? `<em>${API.esc(a.label || '')}</em>` : a.text ? `<em>${API.esc(a.text.slice(0, 80))}</em>` : ''}</button><button type="button" class="pv-ldel" data-del="${a.id}" title="Supprimer cette annotation">✕</button></div>`).join('') + '</div><button type="button" class="pv-lall" data-all="1">✕ Tout supprimer</button>' : '<p class="pv-empty">Aucune annotation.</p>');
+    P.onclick = e => {
+      const d = e.target.closest('[data-del]'), all = e.target.closest('[data-all]');
+      if (d) { pushUndo(); annots = annots.filter(x => x.id !== d.dataset.del); if (selId === d.dataset.del) selId = null; redraw(); changed(); openList(); return; }
+      if (all && confirm(`Supprimer les ${annots.length} annotations de ce PDF ?\n(Tu peux encore annuler avec ↶ tant que tu n'as pas fermé le PDF.)`)) { pushUndo(); annots = []; selId = null; redraw(); changed(); openList(); }
+    };
     for (const b of P.querySelectorAll('[data-id]')) b.onclick = () => {
       const a = annots.find(x => x.id === b.dataset.id); if (!a) return;
       for (const o of P.querySelectorAll('[data-id]')) o.classList.toggle('on', o === b);
@@ -847,9 +887,10 @@ window.PdfViewer = (() => {
 
   /* ---------- Enregistrement (pdf-lib) ---------- */
   const rgb01 = hex => { const n = parseInt(hex.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
-  async function buildPdf() {
+  async function buildPdf(st) {
+    const _rec = st ? st.rec : rec, _an = st ? st.annots : annots, _img = st ? st.images : images, _ur = st ? st.userRot : userRot;
     const L = await loadPdfLib(), { PDFDocument, StandardFonts, rgb, degrees, LineCapStyle, PDFName, PDFString, PDFHexString } = L;
-    const out = await PDFDocument.load(await (rec.src || rec.blob).arrayBuffer(), { ignoreEncryption: true });
+    const out = await PDFDocument.load(await (_rec.src || _rec.blob).arrayBuffer(), { ignoreEncryption: true });
     const fonts = {}, pgs = out.getPages(), imgCache = {};
     const fontOf = async a => { const f = FT(a); return fonts[f.std] || (fonts[f.std] = await out.embedFont(StandardFonts[f.std])); };
     const safe = (font, s) => [...s].map(ch => { try { font.encodeText(ch); return ch; } catch (e) { return '?'; } }).join('');
@@ -857,8 +898,8 @@ window.PdfViewer = (() => {
       const font = await fontOf(a), [r, g, b] = rgb01(a.color || '#000000'), t = (a.rot || 0) * Math.PI / 180;
       (a.text || '').split('\n').forEach((line, i) => { const v = -a.size * (0.85 + 1.2 * i); pg.drawText(safe(font, line), { x: a.x - v * Math.sin(t), y: a.y + v * Math.cos(t), size: a.size, font, color: rgb(r, g, b), opacity: a.opacity ?? 1, rotate: degrees(a.rot || 0) }); });
     };
-    for (const p of pages) { const pg = pgs[p.n]; if (pg && userRot[p.n]) pg.setRotation(degrees(rotOf(p))); }
-    for (const a of annots) {
+    pgs.forEach((pg, n) => { if (_ur[n]) pg.setRotation(degrees(((pg.getRotation().angle || 0) + _ur[n]) % 360)); });
+    for (const a of _an) {
       const pg = pgs[a.page]; if (!pg) continue;
       const [r, g, b] = rgb01(a.color || '#000000'), color = rgb(r, g, b), op = a.opacity ?? 1;
       if (a.type === 'ellipse') { const [p, q] = a.pts; pg.drawEllipse({ x: (p[0] + q[0]) / 2, y: (p[1] + q[1]) / 2, xScale: Math.abs(q[0] - p[0]) / 2, yScale: Math.abs(q[1] - p[1]) / 2, borderColor: color, borderWidth: a.width, borderOpacity: op }); continue; }
@@ -875,7 +916,7 @@ window.PdfViewer = (() => {
         pg.node.addAnnot(out.context.register(annot)); void PDFName; void PDFString; continue;
       }
       if (a.type === 'photo') {
-        const src = images[a.img]; if (!src) continue;
+        const src = _img[a.img]; if (!src) continue;
         const im = imgCache[a.img] || (imgCache[a.img] = await out.embedJpg(await (await fetch(src)).arrayBuffer()));
         const x0 = Math.min(a.pts[0][0], a.pts[1][0]), x1 = Math.max(a.pts[0][0], a.pts[1][0]), y0 = Math.min(a.pts[0][1], a.pts[1][1]), y1 = Math.max(a.pts[0][1], a.pts[1][1]), W = x1 - x0, H = y1 - y0, rot = (a.rot || 0) % 360;
         const o = rot === 90 ? { x: x1, y: y0, width: H, height: W } : rot === 180 ? { x: x1, y: y1, width: W, height: H } : rot === 270 ? { x: x0, y: y1, width: H, height: W } : { x: x0, y: y0, width: W, height: H };
@@ -946,7 +987,7 @@ window.PdfViewer = (() => {
     });
     v.addEventListener('contextmenu', e => e.preventDefault());
     v.addEventListener('pointerup', onUp); v.addEventListener('pointercancel', onUp);
-    v.addEventListener('wheel', e => { e.preventDefault(); if (e.ctrlKey) { const r = v.getBoundingClientRect(), nz = Math.max(0.3, Math.min(12, z * (e.deltaY < 0 ? 1.1 : 0.9))), ox = (e.clientX - r.left - tx) / z, oy = (e.clientY - r.top - ty) / z; z = nz; tx = e.clientX - r.left - ox * z; ty = e.clientY - r.top - oy * z; } else { ty -= e.deltaY; tx -= e.deltaX; } clamp(); apply(); scheduleRender(150); }, { passive: false });
+    v.addEventListener('wheel', e => { e.preventDefault(); if (e.ctrlKey) { const r = v.getBoundingClientRect(), nz = Math.max(0.3, Math.min(30, z * (e.deltaY < 0 ? 1.1 : 0.9))), ox = (e.clientX - r.left - tx) / z, oy = (e.clientY - r.top - ty) / z; z = nz; tx = e.clientX - r.left - ox * z; ty = e.clientY - r.top - oy * z; } else { ty -= e.deltaY; tx -= e.deltaX; } clamp(); apply(); scheduleRender(150); }, { passive: false });
     $('pvClose').onclick = hideViewer;
     $('dlgPdf').addEventListener('cancel', e => { e.preventDefault(); hideViewer(); });
     $('pvTabs').onclick = e => { const x = e.target.closest('[data-x]'); if (x) { closeTab(+x.dataset.x); return; } if (e.target.closest('[data-add]')) { const P = $('pvDocs'); if (!P.hidden) P.hidden = true; else pickDoc(); return; } const t = e.target.closest('[data-i]'); if (t) switchTo(+t.dataset.i); };
@@ -978,9 +1019,9 @@ window.PdfViewer = (() => {
       if (s === 'color') openColors(a.type in TOOLS ? a.type : 'ink');
       if (s === 'ok') { selId = null; closeSelBar(); redraw(a.page); }
     };
-    $('pvTextCancel').onclick = () => $('pvTextDlg').close();
     $('pvNoteCancel').onclick = () => $('pvNoteDlg').close();
     $('pvLinkClose').onclick = () => $('pvLinkDlg').close();
+    if (window.visualViewport) visualViewport.addEventListener('resize', () => setTimeout(keepVisible, 50));
     addEventListener('resize', () => { if (!$('dlgPdf').open || !pages.length) return; const w = $('pvView').clientWidth; if (Math.abs(w - lastW) < 2) { clamp(); apply(); return; } lastW = w; const cur = curPage(); layout(); gotoPage(cur, true); });
   }
   // notes des pages liées à un accès (affichées dans sa fiche)
@@ -994,5 +1035,23 @@ window.PdfViewer = (() => {
     }
     return out;
   }
-  return { init, open, liensDe };
+  // retire depuis la fiche d'un accès : le lien de page, ou l'épingle posée sur le PDF (le PDF enregistré est refait)
+  async function retirerLien(l, key) {
+    const all = await API.DB.all('docs'), r = all.find(d => d.id === l.id); if (!r) return;
+    const keep = a => !(a.type === 'acces' && a.key === key && a.page === l.page && (!l.pt || (Math.abs(a.x - l.pt[0]) < 0.01 && Math.abs(a.y - l.pt[1]) < 0.01)));
+    if (!l.pt) { r.liens = (r.liens || []).filter(x => !(x.key === key && x.page === l.page)); await API.DB.put('docs', r); }
+    else {
+      if (r.brouillon && r.brouillon.annots) r.brouillon.annots = r.brouillon.annots.filter(keep);
+      if ((r.annots || []).some(a => !keep(a))) {
+        r.annots = r.annots.filter(keep);
+        try { const blob = await buildPdf({ rec: r, annots: r.annots, images: r.images || {}, userRot: r.rot || {} }); r.blob = blob; r.taille = blob.size; } catch (e) { API.toast('PDF non refait : ' + e.message); }
+      }
+      await API.DB.put('docs', r);
+    }
+    // PDF ouvert dans un onglet : on le met à jour aussi
+    const fix = t => { if (!t || !t.rec || t.rec.id !== l.id) return t; if (!l.pt) { t.rec.liens = r.liens; return t; } t.annots = t.annots.filter(keep); try { const sv = JSON.parse(t.savedJSON); sv.annots = sv.annots.filter(keep); t.savedJSON = JSON.stringify(sv); } catch (e) { } return t; };
+    tabs = tabs.map((t, i) => i === cur ? t : fix(t));
+    if (cur >= 0 && rec && rec.id === l.id) { const t = fix(stash()); if (l.pt) { annots = t.annots; savedJSON = t.savedJSON; rec.blob = r.blob; redraw(); dirty = snapshot() !== savedJSON; } else rec.liens = r.liens; }
+  }
+  return { init, open, liensDe, retirerLien };
 })();

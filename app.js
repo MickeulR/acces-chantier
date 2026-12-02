@@ -640,8 +640,12 @@
     $('dDocs').hidden = true; $('dDocs').innerHTML = '';
     PdfViewer.liensDe(a.key, current.id).then(ls => {
       if (!ls.length || dlgKey !== a.key) return;
-      $('dDocs').innerHTML = ls.map((l, i) => `<button type="button" data-i="${i}">${l.pt ? '📍' : '📄'} ${esc(l.nom.replace(/\.pdf$/i, ''))} · p. ${l.page + 1}${l.pt ? ' (point)' : ''}</button>`).join('') + ls.flatMap(l => l.notes.map(n => `<div class="dnote">💬 ${esc(n)} <small>(${esc(l.nom.replace(/\.pdf$/i, ''))} p. ${l.page + 1})</small></div>`)).join('');
-      for (const b of $('dDocs').querySelectorAll('button')) b.onclick = () => { const l = ls[+b.dataset.i]; PdfViewer.open(l.id, { page: l.page, pt: l.pt }); };
+      $('dDocs').innerHTML = ls.map((l, i) => `<span class="ddoc"><button type="button" data-i="${i}">${l.pt ? '📍' : '📄'} ${esc(l.nom.replace(/\.pdf$/i, ''))} · p. ${l.page + 1}${l.pt ? ' (point)' : ''}</button><button type="button" class="ddel" data-r="${i}" title="${l.pt ? 'Retirer ce point du PDF' : 'Retirer ce lien'}">✕</button></span>`).join('') + ls.flatMap(l => l.notes.map(n => `<div class="dnote">💬 ${esc(n)} <small>(${esc(l.nom.replace(/\.pdf$/i, ''))} p. ${l.page + 1})</small></div>`)).join('');
+      for (const b of $('dDocs').querySelectorAll('[data-i]')) b.onclick = () => { const l = ls[+b.dataset.i]; PdfViewer.open(l.id, { page: l.page, pt: l.pt }); };
+      for (const b of $('dDocs').querySelectorAll('[data-r]')) b.onclick = async () => {
+        const l = ls[+b.dataset.r]; if (!confirm(l.pt ? `Retirer le point de cet accès du PDF « ${l.nom} » (page ${l.page + 1}) ?` : `Retirer le lien vers la page ${l.page + 1} de « ${l.nom} » ?`)) return;
+        await PdfViewer.retirerLien(l, a.key); toast(l.pt ? 'Point retiré du PDF' : 'Lien retiré'); b.closest('.ddoc').remove(); if (!$('dDocs').querySelector('.ddoc')) $('dDocs').hidden = true;
+      };
       $('dDocs').hidden = false;
     });
     paintSeg(); $('dlg').returnValue = ''; $('dlg').showModal();

@@ -286,7 +286,24 @@ body.pv-open{overflow:hidden}
 .pv-dock b{background:#3b5bdb;border-radius:10px;padding:0 7px}
 .pv-dock small{font-size:12px;font-weight:500}
 /* fenêtres texte et note : en haut de l'écran, au-dessus du clavier */
-#pvTextDlg,#pvNoteDlg{margin:8px auto auto;max-height:calc(100dvh - 16px)}
-#pvTextDlg textarea{min-height:70px}
 .pv-flab input[type=range]{flex:1;min-width:0;padding:0}.pv-flab b{min-width:24px;text-align:center}
 .pv-szb{border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--text);width:38px;height:34px;font-weight:700}
+.ddocs .ddoc{display:inline-flex;align-items:stretch}
+.ddocs .ddoc>button:first-child{border-radius:8px 0 0 8px}
+.ddocs .ddel{border-radius:0 8px 8px 0!important;border-left:0!important;color:#dc2626!important;font-weight:800!important;padding:6px 10px!important}
+.pv-tab b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.2;overflow:hidden;word-break:break-word;padding:3px 0}
+.pv-tab{min-height:40px;max-width:46vw}
+.pv-li{display:flex;gap:4px;align-items:stretch}.pv-li>button:first-child{flex:1;min-width:0}
+.pv-ldel{border:1px solid var(--line);border-radius:8px;background:var(--field);color:#dc2626;font-size:18px;font-weight:800;width:44px;flex:none}
+.pv-lall{display:block;width:100%;margin-top:10px;border:1px solid #fecaca;border-radius:8px;background:#fef2f2;color:#dc2626;font:700 14px system-ui,sans-serif;padding:10px}
+/* texte tapé directement sur le PDF */
+.pv-texted{position:absolute;z-index:4;margin:0;padding:0;border:0;outline:1.5px dashed #3b5bdb;outline-offset:3px;background:#ffffffb3;resize:none;overflow:hidden;white-space:pre;transform-origin:0 0;min-width:20px;box-shadow:none;border-radius:0}
+.pv-texted[hidden]{display:none}
+.pv-textbar{position:fixed;left:0;right:0;top:0;z-index:9;display:flex;align-items:center;gap:6px;padding:8px;padding-top:calc(8px + env(safe-area-inset-top));background:#14213d;color:#fff;box-shadow:0 3px 12px #0007}
+.pv-textbar[hidden]{display:none}
+.pv-textbar input[type=range]{flex:1;min-width:0;padding:0}
+.pv-textbar b{min-width:22px;text-align:center}
+.pv-textbar .pv-szb{background:#ffffff22;color:#fff;border-color:#ffffff44}
+.pv-tbtn{border:0;border-radius:8px;background:#ffffff22;color:#fff;font:700 14px system-ui,sans-serif;padding:9px 10px}
+.pv-tbtn.ok{background:#16a34a}
+.pv-tabs .pv-tab:only-of-type{max-width:78vw}
