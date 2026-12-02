@@ -95,7 +95,15 @@ window.PdfViewer = (() => {
     fullscreen(false); closePanels(); $('dlgPdf').close(); document.body.classList.remove('pv-open'); paintDock(); API.onDocs && API.onDocs();
   }
   async function saveVue() { try { const all = await API.DB.all('docs'), r = all.find(x => x.id === rec.id); if (r) { r.vue = { page: curPage(), zoom: Math.round(z * 100) / 100 }; await API.DB.put('docs', r); } } catch (e) { } }
+  // en paysage, les onglets prennent place dans la barre du titre
+  function placeTabs() {
+    const T = $('pvTabs'), top = document.querySelector('.pv-top'), land = innerWidth > innerHeight && innerHeight < 600;
+    if (land && T.parentElement !== top) top.insertBefore(T, $('pvFitBtn'));
+    else if (!land && T.parentElement === top) top.after(T);
+    $('dlgPdf').classList.toggle('pv-land', land);
+  }
   function paintTabs() {
+    placeTabs();
     const T = $('pvTabs');
     T.innerHTML = tabs.map((t, i) => { const r = i === cur ? rec : t.rec, d = i === cur ? dirty : t.dirty; return `<span class="pv-tab${i === cur ? ' on' : ''}" data-i="${i}"><b>${d ? '● ' : ''}${API.esc(r.nom.replace(/\.pdf$/i, ''))}</b><button type="button" data-x="${i}" title="Fermer ce PDF">✕</button></span>`; }).join('') +
       `<button type="button" class="pv-tadd" data-add="1" title="Ouvrir un autre PDF du chantier">＋</button>`;
@@ -126,7 +134,7 @@ window.PdfViewer = (() => {
   async function pickDoc() {
     const c = API.chantier(), P = $('pvDocs'); closePanels(); P.hidden = false;
     const open = new Set(tabs.map((t, i) => (i === cur ? rec : t.rec).id));
-    const list = (await API.DB.all('docs')).filter(d => c && d.ch === c.id);
+    const list = (await API.DB.all('docs')).filter(d => c && d.ch === c.id).sort((a, b) => (a.ordre ?? a.ajout) - (b.ordre ?? b.ajout));
     P.innerHTML = `<div class="pv-ph"><b>Ouvrir un PDF du chantier</b></div>` + (list.length ? list.map(d => `<button type="button" data-id="${d.id}">${open.has(d.id) ? '✓ ' : '📄 '}${API.esc(d.nom)}</button>`).join('') : '<p class="pv-empty">Aucun PDF dans ce chantier.</p>');
     P.onclick = e => { const b = e.target.closest('[data-id]'); if (!b) return; P.hidden = true; open_(b.dataset.id); };
   }
@@ -1041,6 +1049,7 @@ window.PdfViewer = (() => {
     $('pvNoteCancel').onclick = () => $('pvNoteDlg').close();
     $('pvLinkClose').onclick = () => $('pvLinkDlg').close();
     if (window.visualViewport) visualViewport.addEventListener('resize', () => setTimeout(keepVisible, 50));
+    addEventListener('resize', placeTabs);
     addEventListener('resize', () => { if (!$('dlgPdf').open || !pages.length) return; const w = $('pvView').clientWidth; if (Math.abs(w - lastW) < 2) { clamp(); apply(); return; } lastW = w; const cur = curPage(); layout(); gotoPage(cur, true); });
   }
   // notes des pages liées à un accès (affichées dans sa fiche)

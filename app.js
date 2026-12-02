@@ -362,7 +362,7 @@
   $('clearClose').onclick = $('clearCancel').onclick = () => $('dlgClear').close();
 
   /* ---------- Documents PDF du chantier (gardés dans l'appli, lisibles hors réseau) ---------- */
-  const docsOf = async id => (await DB.all('docs')).filter(d => d.ch === id).sort((a, b) => a.ajout - b.ajout);
+  const docsOf = async id => (await DB.all('docs')).filter(d => d.ch === id).sort((a, b) => (a.ordre ?? a.ajout) - (b.ordre ?? b.ajout));
   const taille = n => n > 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(n / 1e3)) + ' ko';
   async function paintDocsBtn() { const n = current ? (await docsOf(current.id)).length : 0; $('btnDocs').textContent = '📎 Documents' + (n ? ` (${n})` : ''); }
   async function paintDocs() {
@@ -370,7 +370,8 @@
     box.innerHTML = list.length ? '' : '<div class="vide">Aucun PDF. Appuie sur + pour en ajouter un depuis ton téléphone.</div>';
     for (const d of list) {
       const row = document.createElement('div'); row.className = 'doc';
-      row.innerHTML = `<div class="dn">📄 ${esc(d.nom)}<small>${taille(d.taille)} · ajouté le ${fmtDate(d.ajout)}${d.annots && d.annots.length ? ` · ✎ ${d.annots.length} annotation${d.annots.length > 1 ? 's' : ''}` : ''}${d.liens && d.liens.length ? ` · 🔗 ${d.liens.length} accès` : ''}</small></div><button type="button" class="btn">Ouvrir</button><button type="button" class="btn danger">Retirer</button>`;
+      row.dataset.id = d.id;
+      row.innerHTML = `<span class="dgrip" title="Glisser pour changer l'ordre">⠿</span><div class="dn">📄 ${esc(d.nom)}<small>${taille(d.taille)} · ajouté le ${fmtDate(d.ajout)}${d.annots && d.annots.length ? ` · ✎ ${d.annots.length} annotation${d.annots.length > 1 ? 's' : ''}` : ''}${d.liens && d.liens.length ? ` · 🔗 ${d.liens.length} accès` : ''}</small></div><button type="button" class="btn">Ouvrir</button><button type="button" class="btn danger">Retirer</button>`;
       const [bo, br] = row.querySelectorAll('button');
       bo.onclick = () => PdfViewer.open(d.id);
       br.onclick = async () => {
@@ -379,22 +380,46 @@
       };
       box.appendChild(row);
     }
+    // glisser-déposer : la poignée ⠿ déplace le PDF dans la liste
+    for (const g of box.querySelectorAll('.dgrip')) g.onpointerdown = e => {
+      e.preventDefault(); const row = g.closest('.doc'); g.setPointerCapture(e.pointerId);
+      const y0 = e.clientY; row.classList.add('drag');
+      g.onpointermove = ev => {
+        row.style.transform = `translateY(${ev.clientY - y0}px)`;
+        const rows = [...box.querySelectorAll('.doc')].filter(r => r !== row);
+        for (const r of rows) r.classList.remove('dropb', 'dropa');
+        const t = rows.find(r => { const b = r.getBoundingClientRect(); return ev.clientY < b.top + b.height / 2; });
+        if (t) t.classList.add('dropb'); else if (rows.length) rows[rows.length - 1].classList.add('dropa');
+        row._t = t || null;
+      };
+      g.onpointerup = g.onpointercancel = async () => {
+        g.onpointermove = g.onpointerup = g.onpointercancel = null; row.classList.remove('drag'); row.style.transform = '';
+        for (const r of box.querySelectorAll('.doc')) r.classList.remove('dropb', 'dropa');
+        if (row._t !== undefined) { if (row._t) box.insertBefore(row, row._t); else box.appendChild(row); }
+        delete row._t;
+        const ids = [...box.querySelectorAll('.doc')].map(r => r.dataset.id), all = await DB.all('docs');
+        for (const [i, id] of ids.entries()) { const d = all.find(x => x.id === id); if (d && d.ordre !== i) { d.ordre = i; await DB.put('docs', d); } }
+      };
+    };
   }
   $('btnDocs').onclick = async () => { await paintDocs(); $('dlgDocs').showModal(); };
   $('docsClose').onclick = () => $('dlgDocs').close();
-  $('docIn').onchange = async e => {
-    const files = [...e.target.files]; e.target.value = '';
+  $('dlgDocs').addEventListener('dragover', e => { e.preventDefault(); $('dlgDocs').classList.add('dropping'); });
+  $('dlgDocs').addEventListener('dragleave', e => { if (e.target === $('dlgDocs')) $('dlgDocs').classList.remove('dropping'); });
+  $('dlgDocs').addEventListener('drop', e => { e.preventDefault(); $('dlgDocs').classList.remove('dropping'); addDocs([...e.dataTransfer.files]); });
+  $('docIn').onchange = e => { const files = [...e.target.files]; e.target.value = ''; addDocs(files); };
+  async function addDocs(files) {
     let n = 0;
     for (const f of files) {
       if (!/pdf$/i.test(f.type) && !/\.pdf$/i.test(f.name)) { toast(f.name + " n'est pas un PDF."); continue; }
       const blob = new Blob([await f.arrayBuffer()], { type: 'application/pdf' });
-      await DB.put('docs', { id: uid(), ch: current.id, nom: f.name, taille: f.size, ajout: Date.now(), blob }); n++;
+      await DB.put('docs', { id: uid(), ch: current.id, nom: f.name, taille: f.size, ajout: Date.now(), ordre: Date.now() + n, blob }); n++;
     }
     if (n) toast(n > 1 ? `${n} PDF ajoutés` : 'PDF ajouté');
     paintDocs(); paintDocsBtn();
-  };
+  }
   const blobToData = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
-  const docsExport = async list => Promise.all(list.map(async d => ({ id: d.id, ch: d.ch, nom: d.nom, taille: d.taille, ajout: d.ajout, data: await blobToData(d.blob), src: d.src ? await blobToData(d.src) : undefined, annots: d.annots, images: d.images, rot: d.rot, liens: d.liens, vue: d.vue })));
+  const docsExport = async list => Promise.all(list.map(async d => ({ id: d.id, ch: d.ch, nom: d.nom, taille: d.taille, ajout: d.ajout, data: await blobToData(d.blob), src: d.src ? await blobToData(d.src) : undefined, annots: d.annots, images: d.images, rot: d.rot, liens: d.liens, vue: d.vue, ordre: d.ordre })));
   const toPdfBlob = async u => new Blob([await (await fetch(u)).blob()], { type: 'application/pdf' });
   const docsImport = async list => { for (const d of list || []) { const { data, src, ...rest } = d; await DB.put('docs', { ...rest, blob: await toPdfBlob(data), src: src ? await toPdfBlob(src) : undefined }); } };
   PdfViewer.init({ DB, toast, uid, esc, fmtDate, fmtPK: Data.fmtPK, chantier: () => current, openAcces: async (ch, key) => { if (!current || current.id !== ch) await openChantier(ch); if ($('dlgDocs').open) $('dlgDocs').close(); if (!current.acces.some(x => x.key === key)) { toast('Cet accès n\'existe plus dans le chantier.'); return; } openAcces(key); }, onDocs: () => { if ($('dlgDocs').open) paintDocs(); paintDocsBtn(); } });
